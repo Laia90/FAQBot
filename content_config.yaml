@@ -31,18 +31,31 @@ centroid_facets:
   paraphrase:
     metadata_key: question_type
     fallback: 'Generell'
-    dm_prompt: 'Which question is a structurally valid paraphrase of the user query?'
+    dm_prompt: 'Welche Frage ist eine inhaltlich gleichwertige Umschreibung der Nutzer-Frage?'
   thema:
     metadata_key: subjects
     multi_label: true
-    dm_prompt: 'Which question shares the identical topic as the user query?'
+    dm_prompt: 'Welche Frage behandelt dasselbe Thema wie die Nutzer-Frage?'
 
-# Der Prompt für das Decision-Model-Feature des Rerankers
-decision_model_prompt: 'Which candidate question is a structurally valid paraphrase that shares the identical information requirement, constraints and intent as the user query?'
-alt: 'Which of these questions has the same meaning as the query?'
+# Der Prompt für das Decision-Model-Feature des Rerankers.
+# SPRACH-ABGLEICH: Die Nutzer-Queries und die Kandidaten-Fragen sind deutsch;
+# kleine Decision-Models (laya auf CPU) sparen Kapazität, wenn Instruktion
+# und Daten dieselbe Sprache haben. Aktuell ist die DEUTSCHE Variante aktiv,
+# die englische bleibt als Kommentar für den A/B-Vergleich:
+#
+# EN (4 Einträge): 'Which question is a structurally valid paraphrase of the user query?'
+#                  'Which question shares the identical information requirement as the user query?'
+#                  'Which question shares the identical constraints as the user query?'
+#                  'Which question shares the identical intent as the user query?'
+# HINWEIS: Ein Prompt-Wechsel ist ein Hard Signal → Cache-Rebuild nötig
+# (eval/…, --refresh-cache); der alte Cache kann aus dem Archiv der Run-DB
+# wiederhergestellt werden, solange der Prompt-Wortlaut unverändert bleibt.
+
+decision_model_prompt: 'Welche Kandidaten-Frage ist eine inhaltlich gleichwertige Umschreibung, die denselben Informationsbedarf, dieselben Randbedingungen und dieselbe Absicht wie die Nutzer-Frage hat?'
+alt: 'Welche dieser Fragen hat dieselbe Bedeutung wie die Nutzer-Frage?'
 
 decision_model_prompts:
-  paraphrase: 'Which question is a structurally valid paraphrase of the user query?'
-  information requirement: 'Which question shares the identical information requirement as the user query?'
-  constraints: 'Which question shares the identical constraints as the user query?'
-  intent: 'Which question shares the identical intent as the user query?'
+  paraphrase: 'Welche Frage ist eine inhaltlich gleichwertige Umschreibung der Nutzer-Frage?'
+  information requirement: 'Welche Frage stellt dieselbe Information wie die Nutzer-Frage?'
+  constraints: 'Welche Frage hat dieselben Randbedingungen wie die Nutzer-Frage?'
+  intent: 'Welche Frage verfolgt dieselbe Absicht wie die Nutzer-Frage?'
