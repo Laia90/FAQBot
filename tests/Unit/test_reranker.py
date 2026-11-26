@@ -173,6 +173,45 @@ async def test_reranker_primes_full_prompt_set_when_all_active(
 
 
 @pytest.mark.asyncio
+async def test_reranker_sends_full_prompt_set_when_eval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """eval=True: volles Prompt-Set im Call — auch mit 0-Gewicht-Prompt."""
+    prompts = {"intent_match": "prompt one", "answer_match": "prompt two"}
+    monkeypatch.setattr(content_config, "decision_model_prompts", prompts)
+    provider = FakeDecisionProvider()
+    decision_feature = DecisionModelFeature(weight=0.0, decision_provider=provider)
+    reranker = Reranker(
+        features=[
+            DMSingleFeature(
+                name="intent_match",
+                weight=1.0,
+                parent_feature=decision_feature,
+            ),
+            DMSingleFeature(
+                name="answer_match",
+                weight=0.0,
+                parent_feature=decision_feature,
+            ),
+        ],
+        dm_feature=decision_feature,
+    )
+    candidates = [
+        candidate("one", "first candidate", 0.4),
+        candidate("two", "second candidate", 0.5),
+    ]
+
+    await reranker.rerank(candidates, "query", eval=True)
+
+    assert len(provider.calls) == 1
+    assert provider.calls[0][1] == prompts
+    # 0-Gewicht-Prompt: mit vollem Set ist auch sein Raw-Score echt.
+    ranked, scores = await reranker.rerank(candidates, "query", eval=True)
+    # (zweiter Call wäre ein No-op — Priming ist idempotent pro Query)
+    assert len(provider.calls) == 1
+
+
+@pytest.mark.asyncio
 async def test_reranker_handles_empty_candidate_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

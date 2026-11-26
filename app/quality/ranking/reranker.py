@@ -17,11 +17,12 @@ class Reranker:
         # unabhängig — mit ihm lässt sich der Reranker für JEDE Gewichts-
         # kombination nachrechnen (geteilter Eval-/Tuning-Cache, Kalibrierung).
         # Nur die teuren Vorbereitungen (DM-Call, Facetten-Klassifikation)
-        # bleiben an echte Gewichte gekoppelt: Der DM-Call enthält nur die
-        # aktiven Prompts (Live-Kosten-Kontrolle, siehe rerank); 0-Gewicht-
-        # Prompts liefern live neutrale 0.0, im Eval-Cache aber echte
-        # Raw-Scores. Steht die ganze Facetten-Gruppe auf 0, wird sie nicht
-        # mehr primed (dann ist sie ohnehin inaktiv).
+        # bleiben an echte Gewichte gekoppelt: Im Live-Betrieb (eval=False)
+        # enthält der DM-Call nur die aktiven Prompts (Kosten-Kontrolle,
+        # siehe rerank); 0-Gewicht-Prompts liefern live neutrale 0.0, mit
+        # eval=True und im Eval-Cache dagegen echte Raw-Scores. Steht die
+        # ganze Facetten-Gruppe auf 0, wird sie nicht mehr primed (dann ist
+        # sie ohnehin inaktiv).
         self._features = list(features)
         self._dm_feature = dm_feature
 
@@ -35,34 +36,51 @@ class Reranker:
         candidates: list[SearchResult],
         query: str,
         query_embedding: list[float] | None = None,
+        *,
+        eval: bool = False,
     ) -> tuple[list[SearchResult], dict[str, dict[str, float]]]:
-        """Score and sort candidates, returning per-feature scores by candidate ID."""
+        """Score and sort candidates, returning per-feature scores by candidate ID.
+
+        ``eval=True`` (Evaluations-/Tuning-Pfad): das volle Prompt-Set geht in
+        den DM-Call, unabhängig von den Gewichten — so bleiben alle Raw-Scores
+        gewichtsunabhängig rekonstruierbar. ``eval=False`` (Live): nur die
+        Prompts mit Gewicht != 0 gehen in den (weiterhin einen) DM-Call —
+        mehr Requests im Call verlängern seine Laufzeit; 0-Gewicht-Prompts
+        liefern im Breakdown neutrale 0.0 (der Score selbst ist identisch,
+        denn weight * raw == 0).
+        """
         boosted_results = []
         candidate_feature_scores: dict[str, dict[str, float]] = {}
 
         # Resolve asynchronous dependencies before the synchronous scoring loop.
         # DMSingleFeatures share one parent call; facet features share one
         # classification pass — both are idempotent per query. Primed wird nur,
-        # wo ein Feature auch wirklich zählt (weight != 0). Beim DM-Call gehen
-        # nur die Prompts hinein, deren Gewicht != 0 ist (mehr Requests im Call
-        # verlängern die Laufzeit — Live-Kosten-Kontrolle). 0-Gewicht-Prompts
-        # haben daher im Live-Breakdown neutrale 0.0 (der Score selbst ist
-        # identisch: weight * 0.0); der Eval-Cache-Build primt stattdessen das
-        # volle Prompt-Set (siehe eval_lib.build_cache), damit dort alle
-        # Raw-Scores gewichtsunabhängig echt sind. Steht die komplette
-        # Centroid-Facetten-Gruppe auf 0, wird auch der Classifier nicht mehr
-        # aufgerufen (dokumentierte dm-/facetten-lose Konfiguration).
+        # wo ein Feature auch wirklich zählt (weight != 0). Der DM-Call bleibt
+        # ein EINZIGER Call — nur die Promtliste wird je nach Modus gefiltert:
+        # eval=True → volles Prompt-Set (gewichtsunabhängiger Cache),
+        # eval=False (Live) → nur Prompts mit Gewicht != 0 (Live-Kosten-
+        # Kontrolle; 0-Gewicht-Prompts: neutrale 0.0 im Breakdown). Steht die
+        # komplette Centroid-Facetten-Gruppe auf 0, wird auch der Classifier
+        # nicht mehr aufgerufen (dokumentierte dm-/facetten-lose Konfiguration).
         for feature in self._features:
             if feature.weight != 0:
                 await feature.prime(query, query_embedding)
-        dm_prompt_names = [
-            feature.name
-            for feature in self._features
-            if isinstance(feature, DMSingleFeature) and feature.weight != 0
-        ]
-        if self._dm_feature is not None and dm_prompt_names:
-            await self._dm_feature.prime_cache(query, candidates,
-                                               questions=dm_prompt_names)
+        if self._dm_feature is not None:
+            dm_features = [
+                feature for feature in self._features
+                if isinstance(feature, DMSingleFeature)
+            ]
+            if eval:
+                if dm_features:
+                    await self._dm_feature.prime_cache(query, candidates)
+            else:
+                active_prompts = [
+                    feature.name for feature in dm_features
+                    if feature.weight != 0
+                ]
+                if active_prompts:
+                    await self._dm_feature.prime_cache(query, candidates,
+                                                       questions=active_prompts)
 
         for candidate in candidates:
             final_score = candidate.score

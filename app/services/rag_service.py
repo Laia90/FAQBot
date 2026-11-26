@@ -75,7 +75,13 @@ class RagService:
             question: str,
             eval: bool = False,
     ) -> str | RetrievalResult:
-        """Return the accepted FAQ answer or fallback; optionally expose diagnostics."""
+        """Return the accepted FAQ answer or fallback; optionally expose diagnostics.
+
+        ``eval=True`` reicht das Flag an den Reranker durch: dort geht dann
+        das volle DM-Prompt-Set in den Call (gewichtsunabhängige Raw-Scores
+        für den Eval-Cache), während im Live-Betrieb (``eval=False``) nur die
+        aktiven Prompts (Gewicht != 0) im Call landen.
+        """
         logger.info("Retrieving top document for question: %s", question)
         answer = self.content_config.standard_fallback
 
@@ -88,6 +94,7 @@ class RagService:
             documents,
             question,
             query_embedding=query_embedding,
+            eval=eval,
         )
         decision = self.answerability_gate.evaluate_quick(
             question=question,
