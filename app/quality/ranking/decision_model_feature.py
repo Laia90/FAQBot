@@ -19,29 +19,47 @@ class DecisionModelFeature(RankingFeature):
     _last_query: str | None = field(default=None, init=False)
     _cached_scores: dict[str, DecisionResult] | None = field(default=None, init=False)
 
-    async def prime_cache(self, query: str, all_candidates: list[SearchResult]) -> None:
+    async def prime_cache(
+        self,
+        query: str,
+        all_candidates: list[SearchResult],
+        questions: list[str] | None = None,
+    ) -> None:
         """
         Populate the cache asynchronously for the complete candidate list.
         The async orchestrator must call this before the synchronous scoring loop.
         Idempotent per query — repeated primes for the same query are no-ops.
+
+        ``questions`` schränkt den DM-Call auf diese Prompts ein (Live-Betrieb:
+        nur die aktiven Prompts, deren Gewicht != 0 ist — mehr Requests im Call
+        verlängern die Laufzeit). ``None`` (Default) nimmt alle deklarierten
+        Prompts — so primt der Eval-Cache-Build gewichtsunabhängig das volle
+        Set (siehe eval_lib.build_cache).
         """
         if self._last_query == query and self._cached_scores is not None:
             return
         self._last_query = query
-        
+
         # Extract the candidate text used as a decision choice.
         candidate_texts = [cand.content for cand in all_candidates]
-        
+
         if not candidate_texts:
             self._cached_scores = {}
             return
-            
+
+        if questions is None:
+            questions = list(content_config.decision_model_prompts)
+        else:
+            questions = [name for name in content_config.decision_model_prompts
+                         if name in set(questions)]
+
         # Make one asynchronous inference call for all candidates and
         # prompts; every prompt shares the same candidate choices.
         self._cached_scores = await self.decision_provider.decide(
             query=query,
-            questions=content_config.decision_model_prompts,
-            choices={name: candidate_texts for name in content_config.decision_model_prompts},
+            questions={name: content_config.decision_model_prompts[name]
+                       for name in questions},
+            choices={name: candidate_texts for name in questions},
         )
 
     def score(self, query: str, candidate: SearchResult) -> dict[str, float]:

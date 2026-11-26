@@ -94,6 +94,85 @@ async def test_reranker_primes_decision_scores_once_and_applies_named_weights(
 
 
 @pytest.mark.asyncio
+async def test_reranker_sends_only_active_prompts_to_dm_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """0-Gewicht-Prompts dürfen nicht in den DM-Call (Live-Kosten-Kontrolle)."""
+    prompts = {"intent_match": "prompt one", "answer_match": "prompt two"}
+    monkeypatch.setattr(content_config, "decision_model_prompts", prompts)
+    provider = FakeDecisionProvider()
+    decision_feature = DecisionModelFeature(weight=0.0, decision_provider=provider)
+    reranker = Reranker(
+        features=[
+            DMSingleFeature(
+                name="intent_match",
+                weight=1.0,
+                parent_feature=decision_feature,
+            ),
+            DMSingleFeature(
+                name="answer_match",
+                weight=0.0,
+                parent_feature=decision_feature,
+            ),
+        ],
+        dm_feature=decision_feature,
+    )
+    candidates = [
+        candidate("one", "first candidate", 0.4),
+        candidate("two", "second candidate", 0.5),
+    ]
+
+    ranked, scores = await reranker.rerank(candidates, "query")
+
+    # Genau ein Call — aber nur mit dem aktiven Prompt.
+    assert len(provider.calls) == 1
+    assert provider.calls[0][1] == {"intent_match": "prompt one"}
+    assert provider.calls[0][2] == {"intent_match": ["first candidate", "second candidate"]}
+
+    # Der Score ist identisch zu einem vollen Call (0 * raw == 0); der
+    # inaktive Prompt steht im Live-Breakdown neutral auf 0.0.
+    assert [document.id for document in ranked] == ["one", "two"]
+    assert ranked[0].score == pytest.approx(1.2)
+    assert ranked[1].score == pytest.approx(0.7)
+    assert scores["one"]["answer_match"] == 0.0
+    assert scores["two"]["answer_match"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_reranker_primes_full_prompt_set_when_all_active(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prompts = {"intent_match": "prompt one", "answer_match": "prompt two"}
+    monkeypatch.setattr(content_config, "decision_model_prompts", prompts)
+    provider = FakeDecisionProvider()
+    decision_feature = DecisionModelFeature(weight=0.0, decision_provider=provider)
+    reranker = Reranker(
+        features=[
+            DMSingleFeature(
+                name="intent_match",
+                weight=1.0,
+                parent_feature=decision_feature,
+            ),
+            DMSingleFeature(
+                name="answer_match",
+                weight=0.5,
+                parent_feature=decision_feature,
+            ),
+        ],
+        dm_feature=decision_feature,
+    )
+    candidates = [
+        candidate("one", "first candidate", 0.4),
+        candidate("two", "second candidate", 0.5),
+    ]
+
+    await reranker.rerank(candidates, "query")
+
+    assert len(provider.calls) == 1
+    assert provider.calls[0][1] == prompts
+
+
+@pytest.mark.asyncio
 async def test_reranker_handles_empty_candidate_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

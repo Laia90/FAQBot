@@ -17,11 +17,11 @@ class Reranker:
         # unabhängig — mit ihm lässt sich der Reranker für JEDE Gewichts-
         # kombination nachrechnen (geteilter Eval-/Tuning-Cache, Kalibrierung).
         # Nur die teuren Vorbereitungen (DM-Call, Facetten-Klassifikation)
-        # bleiben an echte Gewichte gekoppelt: solange mindestens ein Prompt
-        # bzw. eine Facette ein Gewicht != 0 hat, deckt der **geteilte**
-        # Parent-Call alle Geschwister mit ab; erst wenn die ganze Gruppe auf
-        # 0 steht, wird sie nicht mehr primed und liefert neutrale 0.0 im
-        # Breakdown (dann ist sie ohnehin inaktiv).
+        # bleiben an echte Gewichte gekoppelt: Der DM-Call enthält nur die
+        # aktiven Prompts (Live-Kosten-Kontrolle, siehe rerank); 0-Gewicht-
+        # Prompts liefern live neutrale 0.0, im Eval-Cache aber echte
+        # Raw-Scores. Steht die ganze Facetten-Gruppe auf 0, wird sie nicht
+        # mehr primed (dann ist sie ohnehin inaktiv).
         self._features = list(features)
         self._dm_feature = dm_feature
 
@@ -43,25 +43,26 @@ class Reranker:
         # Resolve asynchronous dependencies before the synchronous scoring loop.
         # DMSingleFeatures share one parent call; facet features share one
         # classification pass — both are idempotent per query. Primed wird nur,
-        # wo ein Feature auch wirklich zählt (weight != 0): der geteilte
-        # Parent-Call (DM bzw. Classifier) deckt dann seine 0-Gewicht-
-        # Geschwister automatisch mit ab, deren Raw-Scores im Breakdown also
-        # bereits real sind. Steht eine komplette Gruppe auf 0 (alle DM-
-        # Prompts bzw. alle Facetten), wird sie nicht primed — kein Modell-/
-        # Fallback-Call (dokumentierte DM-lose Konfiguration, Kontrolle über
-        # Live-Kosten) — und liefert neutrale 0.0 im Breakdown. Der Eval-
-        # Cache-Build primt beide Gruppen bewusst trotzdem (siehe eval_lib).
+        # wo ein Feature auch wirklich zählt (weight != 0). Beim DM-Call gehen
+        # nur die Prompts hinein, deren Gewicht != 0 ist (mehr Requests im Call
+        # verlängern die Laufzeit — Live-Kosten-Kontrolle). 0-Gewicht-Prompts
+        # haben daher im Live-Breakdown neutrale 0.0 (der Score selbst ist
+        # identisch: weight * 0.0); der Eval-Cache-Build primt stattdessen das
+        # volle Prompt-Set (siehe eval_lib.build_cache), damit dort alle
+        # Raw-Scores gewichtsunabhängig echt sind. Steht die komplette
+        # Centroid-Facetten-Gruppe auf 0, wird auch der Classifier nicht mehr
+        # aufgerufen (dokumentierte dm-/facetten-lose Konfiguration).
         for feature in self._features:
             if feature.weight != 0:
                 await feature.prime(query, query_embedding)
-        if (
-            self._dm_feature is not None
-            and any(
-                isinstance(feature, DMSingleFeature) and feature.weight != 0
-                for feature in self._features
-            )
-        ):
-            await self._dm_feature.prime_cache(query, candidates)
+        dm_prompt_names = [
+            feature.name
+            for feature in self._features
+            if isinstance(feature, DMSingleFeature) and feature.weight != 0
+        ]
+        if self._dm_feature is not None and dm_prompt_names:
+            await self._dm_feature.prime_cache(query, candidates,
+                                               questions=dm_prompt_names)
 
         for candidate in candidates:
             final_score = candidate.score

@@ -26,9 +26,10 @@ def build_rerank_features(
     ``include_decision_model=False`` erzeugt ein Feature-Set ohne DM-Prompts
     (für Chat-Pfade, die keine Decision-Model-Aufrufe auslösen sollen).
     Feature-Gewichte von 0 sind erlaubt: solche Features tragen nicht zum
-    Score bei und keine Klassifikations-/DM-Aufrufe, liefern ihren Raw-Score
-    aber (sofern ein Geschwister der Gruppe den geteilten Parent-Call
-    auslöst) trotzdem in den Reranked-Breakdown — vgl. Reranker.
+    Score bei. Beim Live-DM-Call gehen nur die Prompts mit Gewicht != 0
+    hinein; 0-Gewicht-DM-Prompts liefern live neutrale 0.0 im Breakdown —
+    echte Raw-Scores für das volle Prompt-Set baut der Eval-Cache
+    (eval_lib.build_cache primt alle Prompts unabhängig von den Gewichten).
     """
     settings = get_settings()
 
