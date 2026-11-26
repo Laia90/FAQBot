@@ -51,6 +51,23 @@ centroid_facets:
 # (eval/…, --refresh-cache); der alte Cache kann aus dem Archiv der Run-DB
 # wiederhergestellt werden, solange der Prompt-Wortlaut unverändert bleibt.
 
+# Task-Instruktion für die EMBEDDING-Erzeugung der Nutzer-Frage (Qwen3,
+# asymmetrisches Retrieval): sie nennt dem Retrieval, wonach gesucht wird.
+# Wirkt NUR auf die Frage-Embeddings, nicht auf die Wissensbasis — eine
+# Änderung erfordert keinen DB-Import, macht aber die Evaluation zwangsläufig
+# unvergleichbar (Eval-Cache wird neu gebaut).
+# Leer = aus. Die ENV (EMBEDDING_QUERY_INSTRUCTION) überschreibt diesen Wert;
+# dort erzwingt der Sonderwert 'off' "aus", selbst wenn hier etwas steht.
+# NACH dem Instruktions-A/B (R1.1s EN vs. R1.1s-b DE, siehe docs/eval-runs.md)
+# hier die siegreiche Variante aktivieren, z. B.:
+#
+# embedding_query_instruction: 'Finde zu einer Nutzerfrage über den internen
+#   FAQ-Katalog den passenden FAQ-Eintrag, der die Frage beantwortet'
+#
+# EN-Variante: 'Given a user question about an internal company FAQ, retrieve
+#   the most relevant FAQ entry that answers it'
+embedding_query_instruction: ''
+
 decision_model_prompt: 'Welche Kandidaten-Frage ist eine inhaltlich gleichwertige Umschreibung, die denselben Informationsbedarf, dieselben Randbedingungen und dieselbe Absicht wie die Nutzer-Frage hat?'
 alt: 'Welche dieser Fragen hat dieselbe Bedeutung wie die Nutzer-Frage?'
 

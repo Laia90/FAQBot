@@ -3,7 +3,7 @@ import logging
 from pydantic import BaseModel
 
 from app.config.settings import get_settings
-from app.config.content_settings import load_content_config
+from app.config.content_settings import effective_embedding_instruction, load_content_config
 from app.embeddings.base import EmbeddingProvider
 from app.vectorstores.base import VectorStore
 from app.vectorstores.models import SearchResult
@@ -71,9 +71,11 @@ class RagService:
         self.min_score = settings.RAG_MIN_SCORE
 
         # Qwen3-Embedding: optionale Task-Instruktion nur auf der Query-Seite
-        # (asymmetrisches Retrieval); leer/fehlend = aus.
+        # (asymmetrisches Retrieval); ohne Wert = aus. Auflösung über die
+        # gemeinsame Funktion (ENV-Override > content_config > aus), damit
+        # Live-Pfad und Eval-Cast dasselbe sehen.
         self.embedding_instruction = (
-            getattr(settings, "EMBEDDING_QUERY_INSTRUCTION", "") or None
+            effective_embedding_instruction(self.content_config) or None
         )
 
     async def quick_retrieve(

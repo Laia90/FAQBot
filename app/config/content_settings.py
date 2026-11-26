@@ -27,6 +27,10 @@ class ContentConfig(BaseModel):
 
     standard_fallback: str = "Keine relevanten Informationen gefunden."
     no_answer_fallback: str = "Keine Antwort gefunden."
+    # Task-Instruktion für QUERY-Embeddings (Qwen3, asymmetrisches Retrieval).
+    # Leer = aus. ENV EMBEDDING_QUERY_INSTRUCTION überschreibt; "off" in der
+    # ENV erzwingt "aus" auch bei gesetztem YAML-Wert.
+    embedding_query_instruction: str = ""
     fragetyp_filter: dict[str, re.Pattern] = {}
     fragetyp_fallback: str = "Generell"
     centroid_facets: dict[str, CentroidFacet] = {}
@@ -47,3 +51,25 @@ def load_content_config(path: str = get_settings().CONTENT_CONFIG_FILE) -> Conte
     return ContentConfig(**data)
 
 content_config = load_content_config()
+
+def effective_embedding_instruction(
+    content: ContentConfig | None = None,
+    settings_=None,
+) -> str:
+    """Effektive Task-Instruktion für QUERY-Embeddings.
+
+    Priorität: ENV ``EMBEDDING_QUERY_INSTRUCTION`` > ``content_config.yaml``
+    (``embedding_query_instruction``) > aus.
+    Sonderwert ``off`` in der ENV erzwingt "aus" auch bei gesetztem
+    YAML-Wert (für A/B-Arme, die den Basis-Stand ohne Instruktion messen).
+    Wird vom Live-Pfad (rag_service) UND vom Eval-Cache (Hard Signal in
+    ``eval_lib.weights_snapshot``) benutzt — beide sehen dieselbe Auflösung.
+    """
+    settings = settings_ or get_settings()
+    env_val = (getattr(settings, "EMBEDDING_QUERY_INSTRUCTION", "") or "").strip()
+    if env_val.lower() == "off":
+        return ""
+    if env_val:
+        return env_val
+    cfg = content if content is not None else load_content_config()
+    return (getattr(cfg, "embedding_query_instruction", "") or "").strip()

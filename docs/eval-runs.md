@@ -24,7 +24,10 @@ damit der Instruktionseffekt nicht von (teuren, fragilen) DM-Scores
 verwaschen wird. Wichtig: der Instruktionseffekt wird gegen einen **frisch
 getunten** R3.0 (nicht die Alt-Params) verglichen, und jeder Instruktion-Arm
 wird selbst frisch getunt (Konvention 4) — ein separates „R1.2s Re-Tuning"
-ist damit entfallen.
+ist damit entfallen. Die Instruktionstexte wohnen in den Profil-Dateien
+(`R1.1s.env` EN, `R1.1s-b.env` DE); die dauerhafte Heimat ist
+`content_config.yaml` (`embedding_query_instruction`) — dort wird nach dem
+A/B die Sieger-Variante aktiviert; bis dahin bleibt der YAML-Wert leer.
 
 Workflow je Variante: `--mode tuning --profile <id> --trials 5000` →
 empfohlene Werte ins Profil → `--mode quality --profile <id>` → Vergleich

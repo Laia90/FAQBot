@@ -380,7 +380,10 @@ def weights_snapshot() -> dict:
     ``HARD_INVALIDATION_KEYS``.
     """
     settings = get_settings()
-    from app.config.content_settings import load_content_config
+    from app.config.content_settings import (
+        effective_embedding_instruction,
+        load_content_config,
+    )
     content = load_content_config(path=settings.CONTENT_CONFIG_FILE)
 
     return {
@@ -389,7 +392,9 @@ def weights_snapshot() -> dict:
         "embedding_model": settings.EMBEDDING_MODEL,
         # Query-Instruction (Qwen3 asymmetrisches Retrieval) ändert alle
         # Query-Embeddings → Chroma-Zuruf & Zentroid-Klassifikation → Hard Signal.
-        "embedding_query_instruction": settings.EMBEDDING_QUERY_INSTRUCTION,
+        # Gemeinsame Auflösung mit dem Live-Pfad (ENV > content_config >
+        # aus, "off"-Sentinel) — siehe content_settings.
+        "embedding_query_instruction": effective_embedding_instruction(),
         # Auch die Collection (z. B. test5 vs. test6) ist Teil der Landschaft.
         "chroma_collection": settings.CHROMA_COLLECTION,
         "intent_weight": settings.INTENT_WEIGHT,

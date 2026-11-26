@@ -19,7 +19,7 @@ Die Laufzeitkonfiguration kommt aus Umgebungsvariablen und der `.env`-Datei. Das
 | `OLLAMA_KEEP_ALIVE` | Wie lange Ollama Modelle geladen hält (`-1` = dauerhaft) | `-1` |
 | `NUMBER_OF_TURNS` | Maximale Gesprächshistorie in Turns | `5` |
 | `EMBEDDING_MODEL` | Embedding-Modell; Wechsel erfordert DB- **und** Zentroid-Rebuild | `nomic-embed-text` |
-| `EMBEDDING_QUERY_INSTRUCTION` | Optionale Task-Instruktion, die **nur** auf Query-Embeddings angewendet wird (Qwen3, asymmetrisches Retrieval; KB-Embeddings bleiben uninstruiert → **kein DB-/Centroid-Rebuild nötig**). Leer = deaktiviert. Änderung = Hard Signal → Eval-Cache-Rebuild | leer |
+| `EMBEDDING_QUERY_INSTRUCTION` | Override für die Query-Task-Instruktion (Qwen3, asymmetrisches Retrieval). Nicht-leer = überschreibt die `content_config.yaml`; der Wert wird **nur** auf Query-Embeddings angewendet (KB-Embeddings uninstruiert → kein DB-Rebuild). Sonderwert `off` = erzwingt "aus" auch bei gesetztem YAML-Wert (für A/B-Arme). Leer = der `content_config.yaml`-Wert gilt (auch: aus). Änderung der **effektiven** Instruktion = Hard Signal → Eval-Cache-Rebuild | leer (YAML-Wert gilt, Standard dort: aus) |
 | `DB_PATH` | Persistenter Chroma-Speicher (Chroma-Ordner und Zentroiden) | `../data/chroma` |
 | `CHROMA_COLLECTION` | Name der persistenten Chroma-Collection | `faq-bot` |
 | `CHROMA_TEMP_PATH` | Präfix/Pfad für temporäre QA-Collections | `./temp_qa_db` |
@@ -82,6 +82,7 @@ Die derzeit von der App verwendeten Schlüssel sind:
 | `fragetyp_fallback` | Fragetyp, wenn kein Filter passt |
 | `decision_model_prompts` | Benannte Decision-Aufgaben; Reihenfolge bestimmt die Gewichtszuteilung |
 | `centroid_facets` | Query-seitige Facetten-Klassifikation über Zentroiden; Reihenfolge bestimmt die `CENTROID_FACET_WEIGHTS`-Zuteilung |
+| `embedding_query_instruction` | Task-Instruktion für die Frage-Embeddings (Qwen3, asymmetrisches Retrieval). Leer = aus; DE/EN-Vorschläge stehen als Kommentar in der Datei. Die ENV `EMBEDDING_QUERY_INSTRUCTION` überschreibt (`off` erzwingt "aus") |
 
 Fallbacks und Texte, die im Chat erscheinen, sollten auf Deutsch formuliert sein. Decision-Prompts sind Anweisungen an das Modell und sollten sprachlich zu den Nutzerfragen passen.
 
