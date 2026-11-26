@@ -226,6 +226,59 @@ def test_record_tuning_run_and_incumbent_lookup(db_path: Path) -> None:
     assert [f for f, _ in spread] == [0.88, 0.92]
 
 
+def test_incumbent_scoped_by_tuning_groups(db_path: Path) -> None:
+    """best_incumbent/jitter_spread mischen keine Konfigurationen.
+
+    best_f05 ist nur innerhalb identischer Tuning-Gruppen-Aktivierung
+    vergleichbar (ein Full-Config-Sieger wäre ein schlechter Anker für einen
+    Stripped-Lauf); sonst dominiert die Konstellation mit den meisten
+    Freiheitsgraden.
+    """
+    full = {"intent": True, "keyword": True, "decision_model": True,
+            "centroid": True}
+    stripped = {"intent": True, "keyword": True, "decision_model": False,
+                "centroid": False}
+
+    run1 = start_run("tuning", path=db_path, inputs_hash="IH1")
+    record_tuning_run(run1, study_name="IH1", n_trials=10, best_f05=0.9337,
+                      incumbent_source="db",
+                      recommended_settings={"RAG_MIN_SCORE": 1.9},
+                      best_trial_params={"intent_weight": 0.7},
+                      tuning_groups=full, path=db_path)
+    finish_run(run1, "done", path=db_path)
+
+    run2 = start_run("tuning", path=db_path, inputs_hash="IH1")
+    record_tuning_run(run2, study_name="IH1", n_trials=5, best_f05=0.7500,
+                      incumbent_source="db",
+                      recommended_settings={"RAG_MIN_SCORE": 1.1},
+                      best_trial_params={"intent_weight": 0.2},
+                      tuning_groups=stripped, path=db_path)
+    finish_run(run2, "done", path=db_path)
+
+    # Legacy-Eintrag ohne tuning_groups: nicht mehr anker- oder spread-fähig
+    # bei Gruppen-Scope.
+    run3 = start_run("tuning", path=db_path, inputs_hash="IH1")
+    record_tuning_run(run3, study_name="IH1", n_trials=1, best_f05=0.9999,
+                      recommended_settings={}, best_trial_params={"a": 1},
+                      path=db_path)
+    finish_run(run3, "done", path=db_path)
+
+    inc_full = best_incumbent("IH1", groups=full, path=db_path)
+    assert inc_full["best_f05"] == 0.9337
+
+    inc_stripped = best_incumbent("IH1", groups=stripped, path=db_path)
+    assert inc_stripped["best_f05"] == 0.7500
+
+    # Ohne Gruppen-Scope: Legacy-Verhalten (alle Läufe zulässig).
+    assert best_incumbent("IH1", path=db_path)["best_f05"] == 0.9999
+
+    assert [f for f, _ in jitter_spread("IH1", groups=stripped, path=db_path)] \
+        == [0.7500]
+    # Ohne Gruppen-Scope alle drei (Reihenfolge bei gleicher Sekunde instabil).
+    assert sorted(f for f, _ in jitter_spread("IH1", path=db_path)) \
+        == [0.7500, 0.9337, 0.9999]
+
+
 def test_seed_migration_record_wins_as_first_incumbent(db_path: Path) -> None:
     run_id = start_run("tuning", path=db_path, inputs_hash="IH1")
     record_tuning_run(run_id, study_name="IH1", n_trials=0,

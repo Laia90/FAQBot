@@ -61,7 +61,7 @@ def hard_signals_of(snapshot: dict) -> dict:
     """Extrahiert die Hard-Signale aus einem weights_snapshot()."""
     return {k: snapshot.get(k) for k in HARD_SIGNAL_KEYS}
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -126,7 +126,8 @@ CREATE TABLE IF NOT EXISTS tuning_runs (
     recommended_settings TEXT,
     best_trial_params   TEXT,
     boundary_warnings   TEXT,
-    calibration_passed  INTEGER
+    calibration_passed  INTEGER,
+    tuning_groups       TEXT
 );
 
 CREATE TABLE IF NOT EXISTS quality_runs (
@@ -184,6 +185,7 @@ def init_db(conn: sqlite3.Connection) -> None:
     for alter in (
         "ALTER TABLE tuning_runs ADD COLUMN best_trial_params TEXT",
         "ALTER TABLE runs ADD COLUMN collection_fingerprint TEXT",
+        "ALTER TABLE tuning_runs ADD COLUMN tuning_groups TEXT",
     ):
         try:
             conn.execute(alter)
@@ -529,6 +531,7 @@ def record_tuning_run(run_id: str | None, *, study_name: str | None = None,
                       best_trial_params: dict | None = None,
                       boundary_warnings: list | None = None,
                       calibration_passed: bool | None = None,
+                      tuning_groups: dict | None = None,
                       path: Path | None = None) -> None:
     if not run_id:
         return
@@ -538,13 +541,15 @@ def record_tuning_run(run_id: str | None, *, study_name: str | None = None,
                 "INSERT OR REPLACE INTO tuning_runs (run_id, study_name,"
                 " n_trials, best_trial, best_f05, incumbent_source,"
                 " recommended_settings, best_trial_params, boundary_warnings,"
-                " calibration_passed) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " calibration_passed, tuning_groups) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (run_id, study_name, n_trials, best_trial, best_f05,
                  incumbent_source,
                  json.dumps(recommended_settings or {}, ensure_ascii=False),
                  json.dumps(best_trial_params or {}, ensure_ascii=False),
                  json.dumps(boundary_warnings or [], ensure_ascii=False),
-                 None if calibration_passed is None else int(calibration_passed)),
+                 None if calibration_passed is None else int(calibration_passed),
+                 json.dumps(tuning_groups, ensure_ascii=False)
+                 if tuning_groups is not None else None),
             )
             conn.commit()
     except sqlite3.Error as ex:
@@ -605,14 +610,35 @@ def count_runs(*, path: Path | None = None) -> int:
         return 0
 
 
-def best_incumbent(inputs_hash: str, *, path: Path | None = None) -> dict | None:
+def _groups_clause(groups: dict | None) -> tuple[str, tuple]:
+    """WHERE-Fragment für Tuning-Gruppen-Filter.
+
+    ``groups`` gegeben → nur Configurationen mit identischer Gruppen-Aktivierung
+    (f05-Werte verschiedener Konstellationen sind nicht vergleichbar — die
+    Anker-/Streuungsauswahl darf sie nicht mischen). Legacy-Einträge ohne
+    ``tuning_groups`` werden dabei ausgeschlossen. Ohne ``groups`` (Legacy-
+    Aufrufer) verhält sich die Abfrage wie vor der Spalte.
+    """
+    if groups is None:
+        return "", ()
+    payload = json.dumps(groups, ensure_ascii=False)
+    return " AND t.tuning_groups = ?", (payload,)
+
+
+def best_incumbent(inputs_hash: str, *, groups: dict | None = None,
+                   path: Path | None = None) -> dict | None:
     """Bisher bester Tuning-Ertrag für identische Rohdaten.
 
     Liefert ``{'trial_params', 'settings', 'best_f05', 'study_name'}`` des
     besten ``tuning_runs`` für diesen ``inputs_hash`` (oder ``None``) —
     ``trial_params`` ist direkt per ``enqueue_trial`` einspeisbar,
     ``settings`` die ``recommendation`` aus dem Finalize-Report.
+    Mit ``groups`` wird auf die identische Tuning-Gruppen-Aktivierung
+    eingeschränkt: ``best_f05`` ist nur innerhalb derselben Feature-
+    Konstellation vergleichbar (Im Full-Config-Sieger sind Anker-Param für
+    einen Stripped-Lauf ungeeignet und umgekehrt).
     """
+    clause, args = _groups_clause(groups)
     try:
         with closing(_connect(path)) as conn:
             row = conn.execute(
@@ -621,8 +647,9 @@ def best_incumbent(inputs_hash: str, *, path: Path | None = None) -> dict | None
                 " JOIN runs r ON r.run_id = t.run_id"
                 " WHERE r.inputs_hash = ? AND t.best_f05 IS NOT NULL"
                 "   AND t.best_f05 > 0"
+                f"{clause}"
                 " ORDER BY t.best_f05 DESC, r.started_at ASC LIMIT 1",
-                (inputs_hash,),
+                (inputs_hash, *args),
             ).fetchone()
         if not row:
             return None
@@ -639,16 +666,24 @@ def best_incumbent(inputs_hash: str, *, path: Path | None = None) -> dict | None
         return None
 
 
-def jitter_spread(inputs_hash: str, *, path: Path | None = None) -> list[tuple]:
-    """best_f05 aller Tuning-Läufe auf identischen Rohdaten (aufsteigend)."""
+def jitter_spread(inputs_hash: str, *, groups: dict | None = None,
+                  path: Path | None = None) -> list[tuple]:
+    """best_f05 aller Tuning-Läufe auf identischen Rohdaten (aufsteigend).
+
+    Mit ``groups`` nur über Läufe mit identischer Tuning-Gruppen-Aktivierung
+    — sonst mischt die Streuung (Jitter-Analyse) f05-Werte verschiedener
+    Feature-Konstellationen.
+    """
+    clause, args = _groups_clause(groups)
     try:
         with closing(_connect(path)) as conn:
             rows = conn.execute(
                 "SELECT t.best_f05, r.started_at FROM tuning_runs t"
                 " JOIN runs r ON r.run_id = t.run_id"
                 " WHERE r.inputs_hash = ? AND t.best_f05 IS NOT NULL"
+                f"{clause}"
                 " ORDER BY r.started_at",
-                (inputs_hash,),
+                (inputs_hash, *args),
             ).fetchall()
         return [(f, s) for f, s in rows]
     except sqlite3.Error as ex:

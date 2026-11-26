@@ -24,7 +24,7 @@ from .calibration import calibrate, resolve_base_weights
 from .finalize import finalize
 from .matrices import build_matrices
 from .search import evaluate_params, incumbent_params, run_search
-from .tuning_config import load_tuning_config
+from .tuning_config import TuningConfig, load_tuning_config
 
 
 # Artefakte liegen unter <repo>/eval/output/Tuning (unabhängig vom cwd).
@@ -33,7 +33,8 @@ REPO_DIR = Path(__file__).resolve().parents[2]
 
 
 def _seed_migration_if_empty(base: dict, prompt_names: list[str],
-                             matrices, tune_config, cases) -> None:
+                             matrices, tune_config: TuningConfig, cases,
+                             groups: dict) -> None:
     """Bei leerer Run-DB den Env-Inkumbenten als ersten Tuning-Eintrag anlegen.
 
     So hat jede frische DB sofort einen Anker: ``best_incumbent`` fällt
@@ -73,6 +74,7 @@ def _seed_migration_if_empty(base: dict, prompt_names: list[str],
         best_trial_params=None,
         boundary_warnings=[],
         calibration_passed=True,
+        tuning_groups=groups,
     )
     run_db.finish_run(run_id, "done")
     print(f"Run-DB seed migration: env incumbent recorded (best_f05={seed_f05:.3f}).")
@@ -153,16 +155,33 @@ def main() -> None:
 
     # --------------------------------------------- Run-DB: Run anlegen ----
     inputs_hash = cache_inputs_hash()
+    # Gruppen-Aktivierung als Vergleichs-Scope: best_f05 ist nur innerhalb
+    # derselben Konstellation vergleichbar; Anker und Jitter-Spread filtern
+    # danach (sonst dominiert der Full-Config-Sieger auch gestrippte Läufe).
+    groups = tune_config.signature()
+    # Study-Name inkl. Gruppen-Signatur: sonst landen Stripped- und Full-Config-
+    # Trials in EINER Study und der Finalize würde den Full-Config-Optimum-
+    # Trial in Stripped-Umrechnung empfehlen (ist 26.11. passiert — Progress-
+    # Bar zeigte 0.919/full, Empfehlung 0.891/stripped). Der Default-Name
+    # bleibt kompatibel zu den existierenden Full-Config-Studies.
+    default_groups = TuningConfig().signature()
+    if groups == default_groups:
+        study_name = inputs_hash or f"tuning_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    else:
+        sig = "_".join(f"{k[0].upper()}{'1' if v else '0'}"
+                       for k, v in groups.items())
+        study_name = f"{inputs_hash or 'tuning'}_{sig}"
     study_db = args.study_db or f"sqlite:///{run_db.RUNS_DB.as_posix()}"
-    study_name = inputs_hash or f"tuning_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     run_id = run_db.start_run(
         "tuning", inputs_hash=inputs_hash, seed=run_seed, notes=study_db)
-    _seed_migration_if_empty(base, prompt_names, matrices, tune_config, cases)
+    _seed_migration_if_empty(base, prompt_names, matrices, tune_config, cases,
+                             groups)
 
-    # Bisher beste Tuning-Ergebnisse auf identischen Rohdaten als weitere
-    # fest eingespeiste Startpunkte einspeisen.
+    # Bisher beste Tuning-Ergebnisse auf identischen Rohdaten + identischer
+    # Gruppen-Aktivierung als weitere fest eingespeiste Startpunkte einspeisen.
     extra_incumbents: list[dict] = []
-    db_incumbent = run_db.best_incumbent(inputs_hash) if inputs_hash else None
+    db_incumbent = (run_db.best_incumbent(inputs_hash, groups=groups)
+                    if inputs_hash else None)
     if db_incumbent and db_incumbent.get("trial_params"):
         active_names = set(incumbent_params(base, prompt_names, tune_config))
         extra = {k: v for k, v in db_incumbent["trial_params"].items()
@@ -201,6 +220,7 @@ def main() -> None:
         best_trial_params=best_params,
         boundary_warnings=report["boundary_warnings"],
         calibration_passed=cal["passed"],
+        tuning_groups=groups,
     )
 
     print(f"\nBest F0.5: {report['best_f05']:.3f} (trial {report['best_trial']})")

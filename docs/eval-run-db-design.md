@@ -388,8 +388,13 @@ Der Plan aus §13 ist umgesetzt; Abweichungen und Entscheidungen:
   `inputs_hash`, Storage default `sqlite:///{RUNS_DB}`, `evaluate_params()`
   für Seed-Migration (bei leerer DB wird der Env-Inkumbent als
   `incumbent_source='seed_env'` eingetragen), DB-Incumbent (`best_incumbent`
-  → `trial_params`, gefiltert auf aktive Gruppen) als zusätzlicher
-  Enqueue-Anker; Abschluss-Insert mit `best_trial_params`.
+  → `trial_params`, gefiltert auf aktive Gruppen und **identische
+  Tuning-Gruppen-Aktivierung** — Schema 2, Spalte `tuning_groups`:
+  `best_f05` ist nur innerhalb derselben Feature-Konstellation vergleichbar;
+  Einträge vor Schema 2 liefern keine Anker) als zusätzlicher
+  Enqueue-Anker; Abschluss-Insert mit `best_trial_params` +
+  `tuning_groups`-Signatur. `jitter_spread` filtert analog (R4.3-Streuung
+  ohne Konfigurationsmischmasch).
 - **Runner** — `evaluate_rag` (quality + case_results), `request_looper`
   (loadtest + Zeilen aus der Profiler-CSV), `faq_health_check` (health_check
   mit Fingerprint + mtime-Näherung, Import-guarded für Deployments ohne

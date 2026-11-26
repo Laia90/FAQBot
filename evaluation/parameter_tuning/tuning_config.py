@@ -37,6 +37,14 @@ class TuningConfig:
     decision_model: bool = True
     centroid: bool = True
 
+    def signature(self) -> dict:
+        """Gruppen-Aktivierung als dict (Run-DB-Tag, Finalize-Report).
+
+        f05-Werte sind nur innerhalb derselben Konstellation vergleichbar —
+        Run-DB-Anker (`best_incumbent`) und Jitter-Spread filtern danach.
+        """
+        return {f.name: getattr(self, f.name) for f in fields(self)}
+
 
 def load_tuning_config(path: Path) -> TuningConfig:
     """Load tuning_config.yaml; missing file -> all groups on, unknown keys -> error."""
