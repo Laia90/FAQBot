@@ -68,7 +68,7 @@ identisch**; der Wechsel ändert nur die Score-Skala (base: `1−d²` → `cos`)
 
 | ID | Run | Status |
 |----|-----|--------|
-| ~~R2.1~~ | Illusionstest mit L2-Params | **GESTRICHEN** (2026-11-26): Ergebnis bekannt (Fallbacks durch falsche Skala); Ranking-Identität stattdessen gratis prüfen — `chroma_top_5` des L2-Runs (13:22) vs. des ersten Cosine-Cache-Builds vergleichen, müssen bitgleich sein. |
+| ~~R2.1~~ | Illusionstest mit L2-Params | **GESTRICHEN** (2026-11-26): Ergebnis bekannt (Fallbacks durch falsche Skala); Ranking-Identität bestätigt — `chroma_top_5` des L2-Runs (13:22) vs. des ersten Cosine-Runs (14:39): **bitgleich, 0/138 Differenzen**. |
 | R2.2 → **G1** | Volle DM+Zentroiden-Config auf Cosine frisch getunen → Eval | aufgenommen in **DM-Layering (Schritt 3)** — kein separater Block mehr |
 | R2.3 → **R4.1** | Loadtest | in die Loadtest-Matrix integriert; erst auf finaler Sieger-Config aussagekräftig |
 
@@ -133,3 +133,29 @@ Signal) — die DM-Rohmatrix wird mitgebaut, Kosten einmalig je Instruktion.
 2. `python -m evaluation.evaluate --mode quality --profile <id>` → nur DB-KPI-Snapshots vergleichen via `--mode compare [--tag <id>]` (kein eigenes f05).
 3. Keine zwei Qualitäts-Variablen gleichzeitig ändern (außer bewusst als Kombi-Run markiert).
 4. **Pro-Variante-Tuning**: Die optimale Config ist pro Run anders — jede Variante kriegt ihr eigenes Tuning unter DEMSELBEN Profil-Overlay wie ihr Eval (`--mode tuning --profile X`), die empfohlenen Settings wandern in die Profil-Datei (nicht nach .env). Faire Vergleiche nur zwischen zwei frisch getunten Varianten. Eval bestätigt die Kalibrierung (wie 0.9337→0.9337).
+
+## Invalide Tuning-Läufe entsorgen (Prozedur)
+
+Ein Tuning-Lauf ist invalide, wenn er unter einer falschen Effektiv-Konfiguration
+lief (z. B. Pinning auf Cache-Snapshot-Gewichten statt Profil-Overlay —
+Regression 26.11., gefixt in 6d3b13a). Dann sind **drei Stellen** zu räumen,
+sonst schleppen sich die Resultate als Anker/„Best"-Wert in Folgeläufe:
+
+1. **Optuna-Study** löschen: `optuna.delete_study(study_name=<inputs_hash><Suffix>, storage="sqlite:///../eval/output/runs.db")` — die Trials des Laufs.
+2. **`tuning_runs`-Zeile** löschen (key: `study_name`) — `best_incumbent` liest hieraus und würde `best_f05`/`best_trial_params` sonst als Enqueue-Anker wiederverwenden.
+3. **`runs`-Zeile** des Laufs löschen (key: `run_id`) — sonst bleibt ein Geisterlauf in Compare-/Audit-Sichten.
+
+`best_incumbent`/`jitter_spread` filtern auf `tuning_groups` (Schema 2), aber
+nicht auf Validität — Invalides muss physisch raus, nicht nur geflaggt werden.
+
+## Cache-Gewichtsunabhängigkeit
+
+Der Eval-Cache speichert **Rohscores** und Match-States, keine abgeleiteten
+Effektiv-Werte: die DM-Rohmatrix wird beim Build unabhängig von den DM-Gewichten
+mitgeprimt (volles Prompt-Set), die Zentroid-Match-States werden über
+Referenz-Features (bonus/penalty = 1.0 — das Vorzeichen folgt nur aus der
+Label-Logik) abgeleitet. Profil-Arme mit `*_WEIGHTS=[0,…]` und
+`CENTROID_MATCH_BONUS/_PENALTY=0` können denselben Cache daher wiederverwenden;
+nur **Hard Signals** (Embedding-Modell, Collection, Prompt-/Facetten-Deklaration,
+Floor/Margin, DM-Fallback, Query-Instruktion, content_config-Digest, Golden-Rows,
+Schema) erzwingen einen Neubau.
