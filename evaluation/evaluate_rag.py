@@ -452,6 +452,8 @@ def _record_quality_run_in_db(case_results, cases, settings, weights) -> None:
             # Varianten-Tag des Runners (evaluation/profiles/*.env über
             # evaluate.py --profile) — Zuordnung KPI ↔ Konfiguration.
             notes=os.environ.get("EVAL_PROFILE") or None,
+            # Freitext „was war dieser Lauf?" (evaluate.py --note).
+            description=os.environ.get("EVAL_DESCRIPTION") or None,
         )
         run_db.record_quality_run(
             run_id, counts, f05, precision, weights_used=weights,

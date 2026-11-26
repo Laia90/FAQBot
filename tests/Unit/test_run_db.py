@@ -434,3 +434,21 @@ def test_init_db_is_idempotent(db_path: Path) -> None:
         (SCHEMA_VERSION,)
     ]
     con.close()
+
+
+def test_start_run_stores_description_and_migrates_column(db_path: Path) -> None:
+    """Schema 3: runs.description (freitextlich, --note / EVAL_DESCRIPTION)."""
+    import sqlite3
+
+    run_id = start_run("quality", path=db_path, notes="R3.0",
+                       description="Stripped-Baseline-Eval nach Re-Tuning")
+    assert run_id
+    con = sqlite3.connect(db_path)
+    row = con.execute(
+        "SELECT notes, description FROM runs WHERE run_id = ?", (run_id,)
+    ).fetchone()
+    # Migration: Bestands-DB ohne description-Spalte bekommt sie per ALTER.
+    cols = [r[1] for r in con.execute("PRAGMA table_info(runs)")]
+    con.close()
+    assert "description" in cols
+    assert row == ("R3.0", "Stripped-Baseline-Eval nach Re-Tuning")

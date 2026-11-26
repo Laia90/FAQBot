@@ -249,6 +249,12 @@ def main():
         '--trials', type=int, default=None,
         help='Tuning-Modus: Anzahl Optuna-Trials (default: Skript-Standard 2000).'
     )
+    parser.add_argument(
+        '--note', '-N', default=None,
+        help='Freitext-Beschreibung des Laufs für die Run-DB (runs.description) '
+             '— „was war dieser Lauf?". Wird wie --tag über EVAL_DESCRIPTION an '
+             'die Kind-Prozesse durchgereicht.'
+    )
 
     args = parser.parse_args()
 
@@ -266,6 +272,8 @@ def main():
     tag = args.tag or args.profile
     if tag:
         env_overlay["EVAL_PROFILE"] = tag
+    if args.note:
+        env_overlay["EVAL_DESCRIPTION"] = args.note
 
     if args.mode == 'tuning':
         tuning_args = []

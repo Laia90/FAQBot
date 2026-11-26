@@ -435,3 +435,17 @@ ist:
   prüfen/importieren“ oder umgekehrt.
 - **Migration:** `runs.collection_fingerprint` wird per `ALTER TABLE` ergänzt
   (idempotent in `init_db`).
+
+## 12. Schema 3 — `runs.description` (Lauf-Beschreibung)
+
+- **Neu:** Spalte `runs.description TEXT` (per `ALTER TABLE` migriert,
+  idempotent in `init_db`; `SCHEMA_VERSION = 3`).
+- **Zweck:** freitextliche Menschen-Lesbar-Erklärung „was war dieser Lauf?" —
+  neben dem maschinellen `notes`-Tag (Profil, Study-Name). Während ein
+  Experiment-Block läuft (Faktor-Arme, Re-Tunings) sonst nicht mehr
+  rekonstruierbar, welcher Snapshot welche Fragestellung hatte.
+- **Beschicken:** `evaluate.py --note "…"` → `EVAL_DESCRIPTION` →
+  `evaluate_rag` / `parameter_tuning` schreiben sie in `start_run`.
+  Compare-Sicht zeigt sie gekürzt (`note`-Spalte).
+- **Migration:** Bestands-DBs erhalten die Spalte beim nächsten `_connect`
+  automatisch; alte Zeilen haben `description = NULL`.

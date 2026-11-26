@@ -58,7 +58,8 @@ def fetch_rows(tag: str | None, limit: int) -> list[dict]:
     con.row_factory = sqlite3.Row
     try:
         sql = """
-            SELECT r.run_id, r.started_at, r.notes, r.collection_name,
+            SELECT r.run_id, r.started_at, r.notes, r.description,
+                   r.collection_name,
                    q.f05, q.tp, q.fp, q.fn, q.wrong, q.tn
             FROM runs r JOIN quality_runs q ON q.run_id = r.run_id
             WHERE r.kind = 'quality'
@@ -99,7 +100,7 @@ def fetch_rows(tag: str | None, limit: int) -> list[dict]:
 
 def print_rows(runs: list[dict]) -> None:
     header = ("started_at", "tag", *("f05", "prec", "acc", "cov", "corr"),
-              "tp", "fp", "fn", "wr", "tn", "collection", "kpi_at")
+              "tp", "fp", "fn", "wr", "tn", "collection", "kpi_at", "note")
     print("  ".join(f"{h:>11}" for h in header))
     print("-" * (len(header) * 13))
     for run in runs:
@@ -112,6 +113,9 @@ def print_rows(runs: list[dict]) -> None:
             vals.append(str(run[key]) if run.get(key) is not None else "-")
         vals.append(run.get("collection_name") or "-")
         vals.append(run.get("kpi_at") or "-")
+        description = run.get("description")
+        vals.append((description[:26] + "…") if description and len(description) > 27
+                    else (description or "-"))
         print("  ".join(f"{v:>11}" for v in vals))
 
 

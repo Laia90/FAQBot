@@ -61,7 +61,7 @@ def hard_signals_of(snapshot: dict) -> dict:
     """Extrahiert die Hard-Signale aus einem weights_snapshot()."""
     return {k: snapshot.get(k) for k in HARD_SIGNAL_KEYS}
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS runs (
     collection_name TEXT,
     collection_fingerprint TEXT,
     seed          INTEGER,
-    notes         TEXT
+    notes         TEXT,
+    description   TEXT
 );
 
 CREATE TABLE IF NOT EXISTS case_results (
@@ -186,6 +187,8 @@ def init_db(conn: sqlite3.Connection) -> None:
         "ALTER TABLE tuning_runs ADD COLUMN best_trial_params TEXT",
         "ALTER TABLE runs ADD COLUMN collection_fingerprint TEXT",
         "ALTER TABLE tuning_runs ADD COLUMN tuning_groups TEXT",
+        # Schema 3: freitextliche Lauf-Beschreibung („was war dieser Lauf?").
+        "ALTER TABLE runs ADD COLUMN description TEXT",
     ):
         try:
             conn.execute(alter)
@@ -305,8 +308,13 @@ def now() -> str:
 def start_run(kind: str, *, path: Path | None = None, golden_hash: str | None = None,
               inputs_hash: str | None = None, config_hash: str | None = None,
               collection_name: str | None = None, seed: int | None = None,
-              notes: str | None = None) -> str | None:
-    """Lege eine ``running``-Zeile an; liefert die run_id (oder ``None``)."""
+              notes: str | None = None, description: str | None = None) -> str | None:
+    """Lege eine ``running``-Zeile an; liefert die run_id (oder ``None``).
+
+    ``notes`` trägt die maschinellen Tags (Profil, Study-Name), ``description``
+    die freitextliche Menschen-Lesbar-Erklärung, was der Lauf untersuchen
+    sollte (``--note`` bzw. ``EVAL_DESCRIPTION``).
+    """
     import uuid
 
     run_id = str(uuid.uuid4())
@@ -317,11 +325,11 @@ def start_run(kind: str, *, path: Path | None = None, golden_hash: str | None = 
             conn.execute(
                 "INSERT INTO runs (run_id, kind, started_at, status, app_version,"
                 " code_digest, git_commit, git_dirty, golden_hash, inputs_hash,"
-                " config_hash, collection_name, seed, notes)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " config_hash, collection_name, seed, notes, description)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (run_id, kind, now(), "running", settings.app_version,
                  code_digest(), commit, dirty, golden_hash, inputs_hash,
-                 config_hash, collection_name, seed, notes),
+                 config_hash, collection_name, seed, notes, description),
             )
             conn.commit()
         return run_id
