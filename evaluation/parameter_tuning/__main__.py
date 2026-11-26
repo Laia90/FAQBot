@@ -20,7 +20,7 @@ from evaluation.eval_lib import (
     save_cache,
 )
 
-from .calibration import calibrate, resolve_base_weights
+from .calibration import calibrate, resolve_env_weights
 from .finalize import finalize
 from .matrices import build_matrices
 from .search import evaluate_params, incumbent_params, run_search
@@ -139,7 +139,13 @@ def main() -> None:
 
     print(f"Sampler seed: {run_seed}" if run_seed is not None else "Sampler seed: None")
     matrices = build_matrices(cases)
-    base = resolve_base_weights(cases, prompt_names)
+    # Kalibrier-Referenz = Cache-Snapshot (Gewichte der Cache-Bauzeit).
+    # Pinning deaktivierter Gruppen und Inkumbent-Anker dagegen aus den
+    # Settings (inkl. Profil-Overlay): eine gestrippte Konfiguration trimmt
+    # ihre deaktivierten Gruppen sonst heimlich auf den Cache-Stand oder den
+    # Prod-Globalstand (ist 26.11. passiert — „R3.0"-Tuning lief mit aktiven
+    # DM-Snapshot-Gewichten).
+    base = resolve_env_weights(prompt_names)
 
     cal = calibrate(cases, matrices, prompt_names)
     if not cal["passed"]:

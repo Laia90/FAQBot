@@ -64,6 +64,36 @@ def resolve_base_weights(cases: list[CaseCache], prompt_names: list[str]) -> dic
     }
 
 
+def resolve_env_weights(prompt_names: list[str]) -> dict:
+    """Reine Settings-Gewichte (inkl. Profil-Overlay) für Pinning/Inkumbent.
+
+    Der Weights-Snapshot des Caches beschreibt, mit welchen Gewichten die
+    gecachten Rohscores EINST gebaut wurden — er ist Kalibrier-Referenz,
+    aber NICHT die intendierte Konfiguration des aktuellen Laufs: ein
+    Profil-Overlay (z. B. R3.0 streicht DM/Zentroiden auf 0) muss das
+    Pinning deaktivierter Gruppen bestimmen, sonst optimiert der Suchlauf
+    stillschweigend die Cache-Bauzeit-Konstellation (ist 26.11. passiert:
+    „Stripped"-Tuning lief mit aktiven DM-Snapshot-Gewichten weiter).
+    """
+    settings = get_settings()
+    if len(settings.DECISION_MODEL_WEIGHTS) != len(prompt_names):
+        raise ValueError(
+            "DECISION_MODEL_WEIGHTS must contain one weight for each "
+            "decision_model_prompts entry."
+        )
+    return {
+        "intent_weight": settings.INTENT_WEIGHT,
+        "intent_bonus": settings.INTENT_MATCH_BONUS,
+        "intent_penalty": settings.INTENT_MISMATCH_PENALTY,
+        "kw_weight": settings.KEYWORD_WEIGHT,
+        "dm_weights": list(settings.DECISION_MODEL_WEIGHTS),
+        "normalization": int(settings.KEYWORD_MATCH_NORMALIZATION),
+        "centroid_facet_weights": list(settings.CENTROID_FACET_WEIGHTS),
+        "centroid_bonus": settings.CENTROID_MATCH_BONUS,
+        "centroid_penalty": settings.CENTROID_MATCH_PENALTY,
+    }
+
+
 def calibrate(cases: list[CaseCache], matrices: FeatureMatrices,
               prompt_names: list[str], n_samples: int = 15) -> dict:
     """Compare matrix scores against live reranked scores on a sample.

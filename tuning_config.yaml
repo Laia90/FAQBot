@@ -1,7 +1,8 @@
 # Welche Parametergruppen das Tuning optimiert (siehe
 # evaluation/parameter_tuning/tuning_config.py). false = Gruppe wird auf
-# dem Gewichtssnapshot des Caches (bzw. den aktuellen .env-Werten bei
-# frischem Cache) festgehalten und unverändert mitempfohlen.
+# den Settings-/Profil-Übergaben (resolve_env_weights) festgehalten und
+# unverändert mitempfohlen — NICHT auf dem Cache-Snapshot (der wiegt zur
+# Cache-Bauzeit und ignoriert das Profil-Overlay).
 #
 # Neu ab TODO-Jahr: Das Centroid-Tuning optimiert die Facetten-Gewichte
 # (CENTROID_FACET_WEIGHTS) sowie CENTROID_MATCH_BONUS/-PENALTY. Voraussetzung

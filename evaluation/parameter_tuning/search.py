@@ -4,15 +4,15 @@ Ranges are deliberately generous — finalize() reports when the optimum sits
 at a boundary, which is the signal that a range needs extending.
 
 Deaktivierte Gruppen (tuning_config.yaml) halten ihre Parameter auf den
-Snapshot-Werten (resolve_base_weights) fest — sie erscheinen trotzdem
-unverändert in der Empfehlung.
+Settings-/Profil-Overlay-Werten (resolve_env_weights) fest — sie erscheinen
+trotzdem in der Empfehlung, und zwar mit genau den Werten, die der Lauf
+typischerweise effektiv benutzt.
 """
 
 import numpy as np
 import optuna
 from optuna.samplers import TPESampler
 
-from .calibration import resolve_base_weights
 from evaluation.eval_lib import CaseCache, NORMALIZATION_CANDIDATES
 from .landscape import gate_landscape
 from .matrices import FeatureMatrices, rank_cases

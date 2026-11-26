@@ -426,3 +426,48 @@ def test_load_cache_rejects_changed_hard_signals(
     monkeypatch.setattr(settings, key, value)
     loaded, _ = load_cache(path, rows_for(cases))
     assert loaded is None
+
+
+# --------------------------------------- Pinning-Basis: Settings ≠ Snapshot
+
+def test_resolve_env_weights_follows_settings_not_snapshot(snapshot_settings):
+    """resolve_env_weights liest die (Profil-)Settings — das ist die Basis
+    für Pinning deaktivierter Gruppen und Inkumbent-Anker."""
+    from evaluation.parameter_tuning.calibration import resolve_env_weights
+
+    settings = snapshot_settings
+    settings.DECISION_MODEL_WEIGHTS = [0.0, 0.0, 0.0, 0.0]
+    settings.CENTROID_FACET_WEIGHTS = [0.0, 0.0]
+    settings.CENTROID_MATCH_BONUS = 0.0
+    settings.CENTROID_MATCH_PENALTY = 0.0
+
+    base = resolve_env_weights(PROMPTS)
+    assert base["dm_weights"] == [0.0, 0.0, 0.0, 0.0]
+    assert base["centroid_facet_weights"] == [0.0, 0.0]
+    assert base["centroid_bonus"] == 0.0
+
+
+def test_stripped_run_pins_disabled_groups_to_profile_zeros(snapshot_settings):
+    """Regression 26.11.: Ein Stripped-Lauf (Profil DM/Zentroiden=0) durfte
+    seine deaktivierten Gruppen nicht auf die Cache-Snapshot-Gewichte pinnen —
+    sonst optimierte der „Stripped"-Sweep in einer Landschaft mit aktivem
+    laya (ist passiert: R3.0-Lauf 15:25 lief mit L2-DM-Snapshotgewichten)."""
+    from evaluation.parameter_tuning.calibration import resolve_env_weights
+    from evaluation.parameter_tuning.search import _pin_disabled
+
+    settings = snapshot_settings
+    settings.DECISION_MODEL_WEIGHTS = [0.0] * len(PROMPTS)
+    settings.CENTROID_FACET_WEIGHTS = [0.0, 0.0]
+    settings.CENTROID_MATCH_BONUS = 0.0
+    settings.CENTROID_MATCH_PENALTY = 0.0
+    env_base = resolve_env_weights(PROMPTS)
+
+    config = TuningConfig(decision_model=False, centroid=False)
+    params = {"intent_weight": 0.5, "intent_bonus": 0.2, "intent_penalty": 0.1,
+              "keyword_normalization": 8, "keyword_weight": 0.3}
+    _pin_disabled(params, PROMPTS, list(content_config.centroid_facets),
+                  config, env_base)
+
+    assert params["dm_0"] == 0.0 and params["dm_3"] == 0.0
+    assert params["centroid_w_0"] == 0.0 and params["centroid_w_1"] == 0.0
+    assert params["centroid_bonus"] == 0.0 and params["centroid_penalty"] == 0.0
