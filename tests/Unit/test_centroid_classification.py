@@ -35,7 +35,7 @@ class FakeEmbeddingProvider:
 
 class FakeDecisionProvider:
     def __init__(self, result: dict[str, float] | None = None, fails: bool = False):
-        self.calls: list[tuple[str, dict[str, str], list[str]]] = []
+        self.calls: list[tuple[str, dict[str, str], dict[str, list[str]]]] = []
         self.result = result
         self.fails = fails
 
@@ -229,7 +229,7 @@ async def test_classifier_dm_fallback_called_once_per_uncertain_facet(tmp_path) 
 
     assert len(dm.calls) == 1
     assert dm.calls[0][1] == {"fragetyp": "Typ?"}
-    assert dm.calls[0][2] == ["Wie"]  # choices are the facet's centroid labels
+    assert dm.calls[0][2] == {"fragetyp": ["Wie"]}  # choices are the facet's labels
     assert classifier.prediction("fragetyp").label == "Wie"
     assert classifier.prediction("fragetyp").source == "decision_model"
 
@@ -252,6 +252,38 @@ async def test_classifier_dm_failure_degrades_to_fallback(tmp_path) -> None:
     prediction = classifier.prediction("fragetyp")
     assert prediction.label == "Generell"
     assert prediction.source == "fallback"
+
+
+@pytest.mark.asyncio
+async def test_classifier_dm_single_call_covers_all_uncertain_facets(tmp_path) -> None:
+    # Beide Facetten unsicher → genau EIN Request; jede Facette ist eine
+    # Frage mit ihrem eigenen dm_prompt und ihren Label-Criteria.
+    dm = FakeDecisionProvider(result={"Was": 0.8, "ThemaB": 0.6})
+    controller = FakeEmbeddingProvider()
+    both_facets = {
+        "fragetyp": CentroidFacet(metadata_key="question_type", fallback="Generell", dm_prompt="Typ?"),
+        "thema": CentroidFacet(metadata_key="subjects", multi_label=True, fallback="Allgemein", dm_prompt="Thema?"),
+    }
+    classifier = make_classifier(
+        tmp_path, controller, decision_provider=dm, dm_fallback=True, facets=both_facets,
+    )
+    entries = [
+        entry("id1#hash", "frage a", "Wie", ["ThemaA"]),
+        entry("id2#hash", "frage b", "Was", ["ThemaB"]),
+    ]
+    await classifier._store.rebuild(entries)
+
+    await classifier.prime("frage a", [-1.0, 0.0])  # cosine -1 → beide unsicher
+
+    assert len(dm.calls) == 1
+    questions, choices = dm.calls[0][1], dm.calls[0][2]
+    assert set(questions) == {"fragetyp", "thema"}
+    assert questions["fragetyp"] == "Typ?"  # dm_prompt der Facette
+    assert choices == {"fragetyp": ["Wie", "Was"], "thema": ["ThemaA", "ThemaB"]}
+    assert classifier.prediction("fragetyp").label == "Was"
+    assert classifier.prediction("fragetyp").source == "decision_model"
+    assert classifier.prediction("thema").label == "ThemaB"
+    assert classifier.prediction("thema").source == "decision_model"
 
 
 @pytest.mark.asyncio
@@ -372,10 +404,13 @@ def test_build_centroid_features_defaults_to_classifier_facets(tmp_path) -> None
     assert [feature.facet_name for feature in features] == ["fragetyp"]
 
 
-# ------------------------------------------------------- Reranker drop
+# ------------------------------------------------------- Reranker 0-Gewicht
 
 @pytest.mark.asyncio
-async def test_reranker_drops_zero_weight_centroid_feature(tmp_path) -> None:
+async def test_reranker_keeps_zero_weight_centroid_feature_but_skips_prime(tmp_path) -> None:
+    """Komplette Facetten-Gruppe auf 0: Feature bleibt im Loop (Breakdown!),
+    löst aber keinen Classifier-Prime und damit keinen Modell-Call aus —
+    der Breakdown-Eintrag ist dann der neutrale 0.0."""
     classifier = make_classifier(tmp_path, FakeEmbeddingProvider())
     entries = [entry("id1#hash", "frage a", "Wie", ["ThemaA"])]
     await classifier._store.rebuild(entries)
@@ -389,8 +424,53 @@ async def test_reranker_drops_zero_weight_centroid_feature(tmp_path) -> None:
     from app.quality.ranking.reranker import Reranker
 
     reranker = Reranker(features=[feature])
-    assert feature not in reranker._features
+    assert feature in reranker._features
 
+    reranked, breakdown = await reranker.rerank(
+        [candidate({"question_type": "Wie"})], "frage a"
+    )
     # Zero-weight feature must not trigger classification (prime skipped).
-    await reranker.rerank([candidate({"question_type": "Wie"})], "frage a")
     assert classifier.predictions == {}
+    # Neutral entry in the breakdown, zero contribution to the score.
+    assert breakdown["c1"]["Centroid:fragetyp"] == 0.0
+    assert reranked[0].score == 1.0
+
+
+@pytest.mark.asyncio
+async def test_reranker_zero_weight_feature_gets_real_raw_score_when_group_active(
+    tmp_path,
+) -> None:
+    """Aktives Geschwister primt den geteilten Classifier — das 0-Gewicht-
+    Feature trägt nichts zum Score bei, bekommt aber seinen echten Raw-Score
+    in den Breakdown (Gewichtsunabhängige Nachrechnung im Eval-Cache)."""
+    classifier = make_classifier(tmp_path, FakeEmbeddingProvider(), facets={
+        "fragetyp": CentroidFacet(metadata_key="question_type", fallback="Generell"),
+        "thema": CentroidFacet(
+            metadata_key="subjects", multi_label=True, fallback="Allgemein",
+        ),
+    })
+    entries = [entry("id1#hash", "frage a", "Wie", ["ThemaA"])]
+    await classifier._store.rebuild(entries)
+
+    zero = CentroidMatchFeature(
+        weight=0.0,
+        classifier=classifier,
+        facet=classifier.facets["fragetyp"],
+        facet_name="fragetyp",
+    )
+    active = CentroidMatchFeature(
+        weight=1.0,
+        classifier=classifier,
+        facet=classifier.facets["thema"],
+        facet_name="thema",
+    )
+    from app.quality.ranking.reranker import Reranker
+
+    reranker = Reranker(features=[zero, active])
+    reranked, breakdown = await reranker.rerank(
+        [candidate({"question_type": "Wie", "subjects": ["ThemaA"]})], "frage a",
+        query_embedding=[1.0, 0.0],
+    )
+    assert classifier.predictions != {}
+    assert breakdown["c1"]["Centroid:fragetyp"] == pytest.approx(active.bonus)  # real, not 0.0
+    assert reranked[0].score == pytest.approx(1.0 + active.weight * active.bonus)

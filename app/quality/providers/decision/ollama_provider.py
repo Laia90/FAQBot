@@ -31,14 +31,14 @@ class OllamaDecisionProvider(
         self,
         query: str,
         questions: dict[str, str],
-        choices: list[str],
+        choices: dict[str, list[str]],
     ) -> dict[str, DecisionResult]:
         requests = {
             name: {
-                "type": "choice", 
-                "instructions": question, 
-                "criteria": {choice: choice for choice in choices}
-                } 
+                "type": "choice",
+                "instructions": question,
+                "criteria": {choice: choice for choice in choices.get(name, [])}
+                }
             for name, question in questions.items()
             }
 

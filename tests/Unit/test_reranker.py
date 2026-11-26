@@ -75,7 +75,9 @@ async def test_reranker_primes_decision_scores_once_and_applies_named_weights(
     ranked, scores = await reranker.rerank(candidates, "query")
 
     assert len(provider.calls) == 1
-    assert provider.calls[0] == ("query", prompts, ["first candidate", "second candidate"])
+    assert provider.calls[0] == (
+        "query", prompts, {name: ["first candidate", "second candidate"] for name in prompts},
+    )
     assert [document.id for document in ranked] == ["one", "two"]
     assert ranked[0].score == pytest.approx(1.25)
     assert ranked[1].score == pytest.approx(1.15)

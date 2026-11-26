@@ -36,19 +36,27 @@ class DecisionModelFeature(RankingFeature):
             self._cached_scores = {}
             return
             
-        # Make one asynchronous inference call for all candidates.
+        # Make one asynchronous inference call for all candidates and
+        # prompts; every prompt shares the same candidate choices.
         self._cached_scores = await self.decision_provider.decide(
             query=query,
             questions=content_config.decision_model_prompts,
-            choices=candidate_texts
+            choices={name: candidate_texts for name in content_config.decision_model_prompts},
         )
 
     def score(self, query: str, candidate: SearchResult) -> dict[str, float]:
         """
-        Return the normalized probability (0.0 to 1.0) for this candidate.
+        Return the normalized probability (0.0 to 1.0) per prompt.
+
+        Ohne Prime (komplette DM-Gruppe auf 0 — kein Parent-Call im
+        Reranker) ein leeres Dict; DMSingleFeature übersetzt das in
+        neutrale 0.0. Kein float-Fallback: score() hat einen festen
+        Rückgabevertrag (dict).
         """
         if self._last_query != query or self._cached_scores is None:
-            return 0.0
+            return {}
 
-
-        return { name: self._cached_scores[name].probabilities[candidate.content] for name in self._cached_scores.keys() } # output anpassen
+        return {
+            name: self._cached_scores[name].probabilities[candidate.content]
+            for name in self._cached_scores.keys()
+        }

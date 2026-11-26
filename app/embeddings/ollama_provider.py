@@ -21,9 +21,11 @@ class OllamaEmbeddingProvider(
 
     def __init__(
         self,
-        model: str = "nomic-embed-text",
+        model: str | None = None,
     ):
-        self.model = model
+        # Default aus der ENV (EMBEDDING_MODEL), damit alle Instanziierungs-
+        # stellen (chat, health check, evaluation, tuning) konfigurierbar sind.
+        self.model = model or get_settings().EMBEDDING_MODEL
         self.client = AsyncClient()
         self.threads = int(get_settings().ollama_num_threads)
         self.ctx_size = int(get_settings().OLLAMA_NUM_CTX)

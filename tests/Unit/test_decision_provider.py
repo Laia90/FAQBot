@@ -39,7 +39,7 @@ async def test_decide_maps_prompts_and_removes_none_option(
     client = FakeDecisionClient()
     monkeypatch.setattr(ollama_provider, "AsyncClient", lambda: client)
     provider = ollama_provider.OllamaDecisionProvider(model="test-model")
-    choices = ["Candidate question"]
+    choices = {"matched_faq": ["Candidate question"]}
 
     results = await provider.decide(
         query="User question",
@@ -47,7 +47,7 @@ async def test_decide_maps_prompts_and_removes_none_option(
         choices=choices,
     )
 
-    assert choices == ["Candidate question"]
+    assert choices == {"matched_faq": ["Candidate question"]}
     assert client.request == {
         "model": "test-model",
         "state": "Nutzer-Suchanfrage: User question",
@@ -96,7 +96,7 @@ async def test_decide_translates_provider_errors(
         await provider.decide(
             query="User question",
             questions={"matched_faq": "Check if this is a match"},
-            choices=["Candidate question"],
+            choices={"matched_faq": ["Candidate question"]},
         )
 
     assert raised.value.__cause__ is source_error

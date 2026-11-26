@@ -3,10 +3,10 @@
 Ablauf pro Query (einmal pro Anfrage, ``prime``):
     1. Cosine der Query-Embedding gegen alle Label-Zentroide je Facette.
     2. Confident, wenn Top1 >= floor und (Top1 - Top2) >= margin.
-    3. Unsichere Facetten: optional EIN Decision-Model-Call je Facette,
-       der die Query in die Labels der Facette klassifiziert (choices sind
-       die Labels, nicht Kandidatenfragen — deutlich billiger als der
-       klassische Kandidaten-DM-Call).
+    3. Unsichere Facetten: optional EIN gemeinsamer Decision-Model-Call, der
+       jede unsichere Facette als eigene Frage mit ihrem dm_prompt und deren
+       Label-Criteria bewertet (systemone: mehrere Fragen pro Request) —
+       deutlich billiger als der klassische Kandidaten-DM-Call.
     4. Ohne DM-Fallback oder bei Fehlern: das Facetten-Fallback-Label.
 
 Klassifizierte Labels konsumiert ``CentroidMatchFeature`` synchron.
@@ -112,28 +112,34 @@ class QueryFacetClassifier:
         query: str,
         uncertain: list[tuple[str, CentroidFacet, list[str]]],
     ) -> None:
-        """DM fallback for uncertain facets — one call per facet (different choices)."""
+        """DM fallback: alle unsicheren Facetten in EINEM Request.
+
+        Jede Facette ist eine Frage mit ihrem eigenen dm_prompt und ihren
+        eigenen Label-Criteria; systemone beantwortet mehrere Fragen pro
+        Request. Jede Facette nimmt das höchstwahrscheinliche Label.
+        """
         config = self._config
+        if not (config.dm_fallback and self._provider):
+            for name, facet, _labels in uncertain:
+                self._predictions[name] = LabelPrediction(
+                    label=facet.fallback or None, confidence=0.0, source="fallback",
+                )
+            return
+
+        try:
+            results = await self._provider.decide(
+                query=query,
+                questions={
+                    name: facet.dm_prompt or f"Which {name} matches the user query?"
+                    for name, facet, _labels in uncertain
+                },
+                choices={name: labels for name, _facet, labels in uncertain},
+            )
+        except Exception as ex:
+            logger.warning("Facet DM fallback failed (%s); using fallback labels.", ex)
+            results = {}
+
         for name, facet, labels in uncertain:
-            if not (config.dm_fallback and self._provider):
-                self._predictions[name] = LabelPrediction(
-                    label=facet.fallback or None, confidence=0.0, source="fallback",
-                )
-                continue
-
-            try:
-                results = await self._provider.decide(
-                    query=query,
-                    questions={name: facet.dm_prompt or f"Which {name} matches the user query?"},
-                    choices=labels,
-                )
-            except Exception as ex:
-                logger.warning("Facet DM fallback failed for %r (%s); using fallback label.", name, ex)
-                self._predictions[name] = LabelPrediction(
-                    label=facet.fallback or None, confidence=0.0, source="fallback",
-                )
-                continue
-
             result = results.get(name)
             if result is None or not result.probabilities:
                 self._predictions[name] = LabelPrediction(
@@ -141,7 +147,18 @@ class QueryFacetClassifier:
                 )
                 continue
 
-            label, confidence = max(result.probabilities.items(), key=lambda kv: kv[1])
+            # Nur die Labels dieser Facette werten — fremde Antworten ignorieren.
+            own = {
+                label: prob for label, prob in result.probabilities.items()
+                if label in labels
+            }
+            if not own:
+                self._predictions[name] = LabelPrediction(
+                    label=facet.fallback or None, confidence=0.0, source="fallback",
+                )
+                continue
+
+            label, confidence = max(own.items(), key=lambda kv: kv[1])
             self._predictions[name] = LabelPrediction(
                 label=label, confidence=confidence, source="decision_model",
             )

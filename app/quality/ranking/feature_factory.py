@@ -25,8 +25,10 @@ def build_rerank_features(
 
     ``include_decision_model=False`` erzeugt ein Feature-Set ohne DM-Prompts
     (für Chat-Pfade, die keine Decision-Model-Aufrufe auslösen sollen).
-    Feature-Gewichte von 0 sind erlaubt: der Reranker droppt solche Features
-    und sie lösen dann auch keine Klassifikations-/DM-Aufrufe aus.
+    Feature-Gewichte von 0 sind erlaubt: solche Features tragen nicht zum
+    Score bei und keine Klassifikations-/DM-Aufrufe, liefern ihren Raw-Score
+    aber (sofern ein Geschwister der Gruppe den geteilten Parent-Call
+    auslöst) trotzdem in den Reranked-Breakdown — vgl. Reranker.
     """
     settings = get_settings()
 
