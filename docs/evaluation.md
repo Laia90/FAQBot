@@ -31,6 +31,16 @@ python -m evaluation.evaluate --mode compare --tag R3.0
 - Optional lässt sich zu einem Profil eine Tuning-Gruppen-Config `evaluation/profiles/<name>.tuning.yaml` ablegen — der Tuning-Modus mit `--profile` nutzt dann diese Gruppen (z. B. nur Intent + Keyword für die Stripped-Baseline R3.0).
 - Konventionen: Tuning immer **vor** der Eval und pro Variante frisch getunte Werte in die Profil-Datei (nicht `.env`); verglichen werden nur DB-KPI-Snapshots via `--mode compare`; keine zwei Qualitäts-Variablen pro Lauf ändern (siehe `docs/eval-runs.md`, Abschnitt „Konventionen").
 
+## Run-DB (`eval/output/runs.db`)
+
+Alle Evaluations-, Tuning-, Loadtest- und Health-Check-Läufe schreiben ihre Metadaten und Detaildaten in die Evaluations-Run-DB `eval/output/runs.db` (SQLite, außerhalb des Git-Repositories, neben den übrigen Output-Artefakten; Pfad-Logik in `evaluation/run_db.py`). Sie ist die primäre Vergleichsbasis:
+
+- **`runs`** — ein Eintrag je Lauf: Art, Zeitraum, App-Version, Git-Stand, Seeds, `inputs_hash`/`config_hash`/Collection-Fingerprint sowie `notes` (u. a. der Profil-Tag aus `EVAL_PROFILE`). Darauf aufgespielt: `quality_runs`, `tuning_runs` (inkl. `best_f05`, `best_trial_params`, `recommended_settings`, Kalibrierungsstatus), `case_results` (Detaildaten je Golden-Case), `loadtest_requests`, `kpi_reports` und `health_checks`.
+- **`cache_builds`** — Archiv der Eval-Cache-Bauten: die Hard-Signaturen jedes Baus und die rohen Cache-Payloads, aus denen `eval_lib.load_cache` ältere Caches wiederherstellen kann, solange die Hard-Signale (Prompt-Wortlaut etc.) unverändert bleiben.
+- **Optuna-Storage** — die Tuning-Studies (`studies`, `trials`, `trial_params`, …) leben in derselben DB (`study_name` = `inputs_hash`); der Tuner liest von hier via `best_incumbent` die besten früheren Resultate als Enqueue-Anker.
+
+Vergleiche greifen bevorzugt auf die DB zu (`--mode compare --tag <Profil>`, Quality↔KPI-Verknüpfung über ±2-min-Zeitfenster), statt CSV/JSON-Globs zu lesen. Schema-Version: feste Bumps bei Strukturänderungen mit Migrationsnotiz. Design, Schema und Bump-Konvention: [Eval-Run-DB-Design](eval-run-db-design.md).
+
 ## Qualitäts-Evaluation
 
 ```powershell

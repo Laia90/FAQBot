@@ -1,7 +1,13 @@
 # Design: Evaluations-Run-DB (`runs.db`)
 
-Stand: 2026-11-26 (Überarbeitung nach Rückmeldung). Design-Dokument, noch
-**nicht** implementiert. Entstanden aus den Tuning-Erfahrungen vom 26.11.
+Stand: 2026-11-26 (Überarbeitung nach Rückmeldung). **Umsetzung abgeschlossen
+(26.11., Commit `f39b320` + Backfill `82dfaca`):** `evaluation/run_db.py`
+(Runs, Detaildaten, Cache-Archiv, Incumbents, KPI-/Health-Snapshots; alles
+fehlertolerant), Schema-Bump mit `inputs_hash` + DB-Restore in
+`eval_lib.load_cache`, Tuner-Hook, App-Version-Bump-Konvention
+(`app/config/settings.py`, 0.2.0), Tests in `tests/Unit/test_run_db.py`.
+Dieses Dokument bleibt als Design-Referenz erhalten. Entstanden
+aus den Tuning-Erfahrungen vom 26.11.
 (TPE-Optimum 0.8969 lag unter dem Inkumbenten 0.9255; nur der feste
 Inkumbent-Enqueue rettete die Aussagekraft des Laufs — siehe
 `evaluation/parameter_tuning/search.py`).
