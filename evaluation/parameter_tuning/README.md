@@ -26,7 +26,10 @@ adressiert:
     noch ein gewichteter Summenzugriff (numpy), kein Reranker-Lauf.
 3. **Optuna (TPE) statt Grid** für die Gewichtungsdimensionen. Pro Trial:
     Score-Matrix → Ranking → Landscape → bestes F0.5. Ein Trial kostet
-    Millisekunden.
+    Millisekunden. Der **Inkumbent** (Snapshot-Gewichte aus dem Cache, i. d.
+    R. die aktuelle `.env`) wird als Trial 0 fest eingespeist
+    (`enqueue_trial`) — TPE startet in der Region des Produktivstands und
+    das Ergebnis kann nie *unter* dem aktuellen Konfig-Wert liegen.
 4. **Threshold-Kandidaten sind Mittelpunkte zwischen beobachteten Werten**
     statt der Werte selbst. Der Decision-Provider (Ollama) jittert Scores um
     ~±0.001–0.004 zwischen Prozessläufen (Thread-Scheduling ändert die
@@ -40,7 +43,7 @@ adressiert:
 
 | Phase | Modul | Was passiert |
 |-------|-------|--------------|
-| 0 – Cache | `cache.py` + `service.py` | Einmal Retrieval pro Golden-Case (`quick_retrieve(eval=True)`); sammelt Base-Scores, Intent-Faktoren, Keyword-Faktoren (je Normalisierung), DM-Scores pro Prompt **sowie Centroid-Match-Zustände je Facette**. Der einzige teure Teil (Ollama/Chroma). |
+| 0 – Cache | `evaluation/eval_lib.py` | Geteilter Eval-/Tuning-Cache: Einmal Retrieval pro Golden-Case (`quick_retrieve(eval=True)` + explizite DM-/Centroid-Primes); sammelt gewichtsunabhängige Raw-Scores (Base, Intent, Keyword je Normalisierung, DM pro Prompt, Centroid-Match-Zustände je Facette) plus Live-Endscores als Kalibrier-Referenz. Der einzige teure Teil (Ollama/Chroma) — auch `evaluate_rag` liest denselben Cache. |
 | 1 – Matrizen | `matrices.py` | Cases zu dichten numpy-Arrays stapeln (`(C, K, …)`). |
 | 2 – Suche | `search.py` | Optuna-Study über Reranker-Gewichte; Gate-Parameter sind **nicht** im Suchraum. |
 | 3 – Landscape | `landscape.py` | Analytische F0.5-Fläche über alle (min_score, min_gap)-Paare (Mittelpunkt-Grid); Cross-Check gegen das echte `AnswerabilityGate`. |
@@ -144,9 +147,9 @@ Systems einmal verifiziert werden:
 2. Das Gate entscheidet ausschließlich über Score- und Gap-Schwellen (kein
     weiteres Kriterium in `evaluate_quick`).
 3. `IntentFeature` gibt bei Mismatch einen **negativen** Faktor zurück, dessen
-    Betrag die (positive) Penalty-Magnitude ist; die Detection in `cache.py`
-    (`> 0` → Bonus, `< 0` → Penalty`) hängt daran — analog leitet der
-    Centroid-Zustand aus dem Vorzeichen des Feature-Scores ab.
+    Betrag die (positive) Penalty-Magnitude ist; die Detection in
+    `evaluation/eval_lib.py` (`> 0` → Bonus, `< 0` → Penalty`) hängt daran —
+    analog leitet der Centroid-Zustand aus dem Vorzeichen des Feature-Scores ab.
 4. Fehlende Scores sind `0.0`, niemals `None`.
 5. `rr.feature_scores` ist pro Kandidat-Id (mit Versionssuffix) und pro
     Prompt-Key getastet.
@@ -170,19 +173,28 @@ daher im Report-Header mitloggen, sobald Datensätze versioniert werden).
 
 ## Retrigger-Regeln
 
-Der persistente Cache (`--cache`, Default `eval/output/Tuning/tuning_case_cache.json`)
-wird automatisch verworfen (Neubau mit frischen Ollama-Abrufen), sobald:
+Der geteilte Cache (`--cache`, Default `eval/output/cache/golden_case_cache.json`,
+dieselbe Datei wie für `evaluate_rag`) wird automatisch verworfen (Neubau mit
+frischen Ollama-Abrufen), sobald ein **hartes Struktur-Signal** sich ändert:
 
 - die Golden-Rows sich ändern (Reihenfolge oder Fragetext),
-- das Decision-Model-Prompt-Set sich ändert,
-- Normalisierungswerte fehlen,
-- der Cache vor der Centroid-Erweiterung gebaut wurde,
-- `CENTROID_CONFIDENCE_FLOOR`/`_MARGIN` seit dem Build geändert wurden
-  (die Match-Zustände sind gegen genau diese Werte diskretisiert).
+- das Embedding-Modell oder die Chroma-Collection wechselt,
+- das Decision-Model-Prompt-Set (Namen/Reihenfolge) sich ändert,
+- die Zentroid-Facetten-Deklaration (Namen/Reihenfolge) sich ändert,
+- die Facetten-DM-Prompts sich ändern,
+- `CENTROID_CONFIDENCE_FLOOR`/`_MARGIN` bzw. `CENTROID_DM_FALLBACK` seit dem
+  Build geändert wurden (die Match-Zustände sind genau dagegen diskretisiert),
+- sich die `content_config.yaml` ändert (Datei-Digest) bzw. die Zentroid-Datei
+  neu geschrieben wurde (mtime-Stempel),
+- Normalisierungswerte fehlen oder das Schema veraltet ist.
 
-Gewicht-Differenzen zwischen Snapshot und jetziger `.env` sind **kein**
-Abbruch, sondern ein Hinweis: Kalibrierung und Festhaltung deaktivierter
-Gruppen vergleichen gegen den Snapshot.
+**Gewicht-Differenzen sind keine Invalidierung mehr:** Endscores werden aus
+den gecachten Raw-Scores für die aktuellen `.env`-Gewichte nachgerechnet
+(`eval_lib.case_reranked_scores`). Im Tuning gilt davon abweichend die
+Snapshot-Konvention: Kalibrierung und festgehaltene (nicht getunte) Gruppen
+verwenden die Build-Zeit-Gewichte aus dem Snapshot, damit eine Tuning-Session
+auf genau der Matrix arbeitet, die der Cache beschreibt.
 
 Nach jedem Update der Wissensdatenbank: `--refresh-cache` (neue Fragen, neue
-Zentroiden → neue Match-Zustände).
+Zentroiden → neue Match-Zustände; der mtime-Stempel der Zentroid-Datei erkennt
+es zusätzlich).

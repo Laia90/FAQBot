@@ -10,7 +10,7 @@ import numpy as np
 
 from app.config.settings import get_settings
 
-from .cache import CaseCache
+from evaluation.eval_lib import CaseCache
 from .matrices import FeatureMatrices
 
 TOLERANCE = 1e-6

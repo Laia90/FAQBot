@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .cache import CaseCache
+from evaluation.eval_lib import CaseCache
 
 
 @dataclass

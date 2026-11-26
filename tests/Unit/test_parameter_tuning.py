@@ -4,12 +4,18 @@ import numpy as np
 import pytest
 
 from app.config.settings import get_settings
-from evaluation.parameter_tuning.cache import (
+from app.config.content_settings import content_config
+from evaluation.eval_lib import (
     CaseCache,
+    case_reranked_scores,
     load_cache,
     save_cache,
     weights_snapshot,
 )
+
+# Reale Prompt-Deklaration bestimmt die dm-Matrixbreite, gegen die load_cache
+# die Konsistenz prüft.
+PROMPTS = list(content_config.decision_model_prompts)
 from evaluation.parameter_tuning.matrices import (
     FeatureMatrices,
     build_matrices,
@@ -39,7 +45,7 @@ def make_case(question="frage a", expected="1", centroid=None) -> CaseCache:
             n: np.array([0.1 * n / 2, 0.2 * n / 2])
             for n in (2, 4, 6, 8, 10)
         },
-        dm=np.array([[0.6, 0.3], [0.5, 0.4]]),
+        dm=np.array([[0.6] * len(PROMPTS), [0.5] * len(PROMPTS)]),
         reranked_scores=np.array([0.8, 0.7]),
         reranked_top_id="1",
         weights_snapshot=None,
@@ -131,6 +137,38 @@ def test_complete_params_keeps_sampled_dm_when_enabled() -> None:
     assert p["centroid_w_0"] == BASE["centroid_facet_weights"][0]
 
 
+# ------------------------------------------------------------ incumbent_params
+
+def test_incumbent_params_contains_only_enabled_groups() -> None:
+    from evaluation.parameter_tuning.search import incumbent_params
+
+    config = TuningConfig(intent=True, keyword=True,
+                          decision_model=True, centroid=True)
+    p = incumbent_params(BASE, prompt_names=["p0", "p1"], config=config)
+    # Aktive Gruppen: exakt die Such-Namenskonvention.
+    assert p == {
+        "intent_weight": BASE["intent_weight"],
+        "intent_bonus": BASE["intent_bonus"],
+        "intent_penalty": BASE["intent_penalty"],
+        "keyword_normalization": BASE["normalization"],
+        "keyword_weight": BASE["kw_weight"],
+        "dm_0": 0.0, "dm_1": 0.0, "dm_2": 0.0, "dm_3": 0.0,
+        "centroid_bonus": BASE["centroid_bonus"],
+        "centroid_penalty": BASE["centroid_penalty"],
+        "centroid_w_0": 1.0, "centroid_w_1": 1.0,
+    }
+
+
+def test_incumbent_params_skips_disabled_groups() -> None:
+    from evaluation.parameter_tuning.search import incumbent_params
+
+    config = TuningConfig(intent=False, keyword=True,
+                          decision_model=False, centroid=False)
+    p = incumbent_params(BASE, prompt_names=["p0"], config=config)
+    assert set(p) == {"keyword_normalization", "keyword_weight"}
+    assert p["keyword_normalization"] == BASE["normalization"]
+
+
 # ------------------------------------------------------- Centroid-Matrizen
 
 def zero_matrices(centroid: dict[str, np.ndarray] | None = None) -> FeatureMatrices:
@@ -201,7 +239,7 @@ def test_case_without_centroid_states_yields_empty_facets() -> None:
     m = build_matrices([make_case(), make_case(question="frage b", expected="")])
     assert m.facet_names == []
     scores = m.scores(intent_weight=1.0, bonus=0.1, penalty=0.1, kw_weight=0.5,
-                      dm_weights=[0.0, 0.0], normalization=2,
+                      dm_weights=[0.0] * len(PROMPTS), normalization=2,
                       centroid_facet_weights=None)
     assert scores.shape == (2, 2)
 
@@ -214,7 +252,7 @@ SNAPSHOT_SETTINGS = {
     "INTENT_MISMATCH_PENALTY": 0.3,
     "KEYWORD_WEIGHT": 0.4,
     "KEYWORD_MATCH_NORMALIZATION": 6,
-    "DECISION_MODEL_WEIGHTS": [0.5, 0.6],
+    "DECISION_MODEL_WEIGHTS": [0.5, 0.6, 0.1, 0.2],
     "CENTROID_FACET_WEIGHTS": [0.7, 0.8],
     "CENTROID_MATCH_BONUS": 0.15,
     "CENTROID_MATCH_PENALTY": 0.10,
@@ -245,9 +283,7 @@ async def test_cache_round_trip_preserves_centroid_states(
     path = tmp_path / "tuning_case_cache.json"
     save_cache(cases, path, sampler_seed=42)
 
-    loaded, seed = load_cache(
-        path, rows_for(cases), prompts=list("xy"),
-    )
+    loaded, seed = load_cache(path, rows_for(cases))
     assert seed == 42
     assert loaded is not None
     for original, restored in zip(cases, loaded):
@@ -259,7 +295,7 @@ async def test_cache_round_trip_preserves_centroid_states(
         for facet in original.centroid:
             np.testing.assert_array_equal(
                 restored.centroid[facet], original.centroid[facet])
-    assert loaded[0].weights_snapshot == weights_snapshot(snapshot_settings)
+    assert loaded[0].weights_snapshot == weights_snapshot()
 
 
 def test_cache_rejects_changed_cascade_floor(
@@ -274,11 +310,13 @@ def test_cache_rejects_changed_cascade_floor(
         settings, "CENTROID_CONFIDENCE_FLOOR",
         snapshot_settings.CENTROID_CONFIDENCE_FLOOR + 0.1,
     )
-    loaded, _ = load_cache(path, rows_for(cases), prompts=list("xy"))
+    loaded, _ = load_cache(path, rows_for(cases))
     assert loaded is None
 
 
-def test_cache_rejects_pre_centroid_caches(tmp_path, snapshot_settings) -> None:
+def test_cache_rejects_pre_centroid_caches(
+    tmp_path, snapshot_settings, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     cases = [make_case()]
     path = tmp_path / "tuning_case_cache.json"
     save_cache(cases, path, sampler_seed=1)
@@ -289,5 +327,102 @@ def test_cache_rejects_pre_centroid_caches(tmp_path, snapshot_settings) -> None:
         raw.pop("centroid")
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
-    loaded, _ = load_cache(path, rows_for(cases), prompts=list("xy"))
+    # Restore-Pfad (Run-DB-Archiv) deaktivieren: hier soll NUR die
+    # Datei-Payload-Validierung geprüft werden.
+    import evaluation.eval_lib as eval_lib
+    monkeypatch.setattr(eval_lib, "_restore_cache_from_archive", lambda *a, **kw: None)
+
+    loaded, _ = load_cache(path, rows_for(cases))
+    assert loaded is None
+
+
+# ------------------------------------- Gewichtswechsel: rekonstruieren, nicht
+#                                     neu bauen (geteilter Eval-/Tuning-Cache)
+
+def test_load_cache_accepts_changed_weights(
+    tmp_path, snapshot_settings, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reine Gewichtsänderungen sind KEINE Invalidierung: der Cache enthält
+    gewichtsunabhängige Raw-Scores, die Endscores werden nachgerechnet."""
+    cases = [make_case(centroid={"fragetyp": np.array([1.0, -1.0])})]
+    path = tmp_path / "cache.json"
+    save_cache(cases, path, sampler_seed=7)
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "INTENT_WEIGHT",
+                        snapshot_settings.INTENT_WEIGHT + 0.5)
+    monkeypatch.setattr(settings, "KEYWORD_WEIGHT",
+                        snapshot_settings.KEYWORD_WEIGHT - 0.1)
+    monkeypatch.setattr(settings, "CENTROID_FACET_WEIGHTS",
+                        [snapshot_settings.CENTROID_FACET_WEIGHTS[0] + 1.0])
+
+    loaded, seed = load_cache(path, rows_for(cases))
+    assert loaded is not None
+    assert seed == 7
+
+
+def test_reconstruction_matches_matrix_formula(snapshot_settings) -> None:
+    """case_reranked_scores = base + intent + keyword + dm + centroid-Summe."""
+    case = make_case(centroid={"fragetyp": np.array([1.0, -1.0])})
+    weights = {
+        "intent_weight": 0.3,
+        "intent_bonus": 0.2,
+        "intent_penalty": 0.1,
+        "kw_weight": 0.4,
+        "normalization": 6,
+        "dm_weights": [1.0] * len(PROMPTS),
+        "centroid_bonus": 0.15,
+        "centroid_penalty": 0.10,
+        "centroid_facet_weight_by_name": {"fragetyp": 2.0},
+    }
+
+    scores = case_reranked_scores(case, weights)
+
+    expected = (
+        case.base
+        + 0.3 * (0.2 * case.intent_bonus - 0.1 * case.intent_penalty)
+        + 0.4 * case.keyword[6]
+        + case.dm @ np.array([1.0] * len(PROMPTS))
+        + 2.0 * (0.15 * np.array([1.0, 0.0]) - 0.10 * np.array([0.0, 1.0]))
+    )
+    assert scores == pytest.approx(expected.tolist())
+
+
+def test_load_cache_rejects_missing_centroid_states(
+    tmp_path, snapshot_settings, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Structural hole in the cache payload (schema 3) forces a rebuild."""
+    cases = [make_case()]
+    path = tmp_path / "cache.json"
+    save_cache(cases, path, sampler_seed=1)
+    # Simulate a partially stripped cache (no centroid states).
+    import json
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for raw in data["cases"]:
+        raw.pop("centroid")
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    # Restore-Pfad (Run-DB-Archiv) deaktivieren: hier soll NUR die
+    # Datei-Payload-Validierung geprüft werden.
+    import evaluation.eval_lib as eval_lib
+    monkeypatch.setattr(eval_lib, "_restore_cache_from_archive", lambda *a, **kw: None)
+
+    loaded, _ = load_cache(path, rows_for(cases))
+    assert loaded is None
+
+
+@pytest.mark.parametrize("key,value", [
+    ("EMBEDDING_MODEL", "anderes-modell"),
+    ("CHROMA_COLLECTION", "andere-collection"),
+])
+def test_load_cache_rejects_changed_hard_signals(
+    tmp_path, snapshot_settings, monkeypatch: pytest.MonkeyPatch, key, value,
+) -> None:
+    cases = [make_case()]
+    path = tmp_path / "cache.json"
+    save_cache(cases, path, sampler_seed=1)
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, key, value)
+    loaded, _ = load_cache(path, rows_for(cases))
     assert loaded is None

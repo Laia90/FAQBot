@@ -24,7 +24,7 @@ from app.quality.ranking.decision_model_feature import DecisionModelFeature
 from app.quality.ranking.dm_single_feature import DMSingleFeature
 from app.config.content_settings import content_config
 
-from evaluation.evaluate_rag import (
+from evaluation.eval_lib import (
     load_cases,
     GOLDEN_CSV,
 )

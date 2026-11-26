@@ -10,5 +10,5 @@
 tune:
   intent: true
   keyword: true
-  decision_model: false
+  decision_model: true
   centroid: true

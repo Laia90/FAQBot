@@ -1,29 +1,47 @@
 """Evaluate the RAG FAQ chatbot against the golden dataset.
 
-Runs against the real RagService and reports:
+Cache-first: statt eines eigenen Live-Laufs nutzt das Tool den geteilten
+Case-Cache (``evaluation/eval_lib``) — dieselbe Datei, die auch das
+Parameter-Tuning füllt und liest. Aus den gecachten, gewichtsunabhängigen
+Raw-Scores werden die Reranker-Endscores für die AKTUELLEN .env-Gewichte
+nachgerechnet (gewichtsabweichende Caches werden also NICHT verworfen),
+und alle Gate-Entscheidungen folgen aus den Scores + aktuellen Schwellen.
+
+Ergebnis:
 - Score and answer for each golden case, including cases below the threshold
 - Error classification for each case at multiple levels (retrieval, reranker, gate, overall)
 - Recommended values for RAG_MIN_SCORE and RAG_MIN_SCORE_GAP
 
-Run with: python -m evaluation.evaluate_rag
+Run with: python -m evaluation.evaluate_rag [--refresh-cache] [--no-cache]
 """
 import argparse
 import asyncio
 import csv
 from dataclasses import dataclass
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
 
-from tqdm import tqdm
+import numpy as np
 
 from app.config.settings import get_settings
-from app.embeddings.ollama_provider import OllamaEmbeddingProvider
-from app.vectorstores.chroma import ChromaVectorStore
-from app.services.rag_service import RagService
-from app.quality.answerability.answerability_gate import AnswerabilityGate
-from app.quality.models import RetrievalResult
-from app.quality.ranking.reranker import Reranker
-from app.quality.ranking.feature_factory import build_rerank_features
+from evaluation.eval_lib import (
+    DEFAULT_CACHE_PATH,
+    GOLDEN_CSV,
+    CaseCache,
+    build_cache,
+    cache_inputs_hash,
+    case_documents,
+    case_reranked_scores,
+    case_ranked_documents,
+    create_rag_service,
+    current_weights,
+    gate_chroma,
+    gate_reranker,
+    load_cache,
+    load_cases,
+    resolve_snapshot_weights,
+    save_cache,
+)
 
 GOLDEN_CSV = Path(__file__).resolve().parents[2] / "eval" / "data" / "golden_dataset.csv"
 OUTPUT_PATH = (Path(__file__).resolve().parents[2] / "eval" / "output"
@@ -81,7 +99,7 @@ class CaseResult:
     verdict: str | None = None
 
 def parse_args():
-    """Parse the optional output CSV path for this evaluation run."""
+    """Parse the CLI options for this evaluation run."""
     parser = argparse.ArgumentParser(description="Evaluate RAG chatbot")
     parser.add_argument(
         "--output", "-o",
@@ -89,12 +107,25 @@ def parse_args():
         default=None,
         help="Write full results to CSV file"
     )
+    parser.add_argument(
+        "--cache", "-c",
+        type=Path,
+        default=DEFAULT_CACHE_PATH,
+        help=f"Shared eval/tuning cache (json). Default: {DEFAULT_CACHE_PATH}",
+    )
+    parser.add_argument(
+        "--refresh-cache",
+        action="store_true",
+        help="Ignore the cache file and re-run all golden cases live "
+             "(writes a fresh cache afterwards). Required after changes to "
+             "the FAQ database, features, or reranker code.",
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Run fully live without reading or writing the shared cache.",
+    )
     return parser.parse_args()
-
-def load_cases(path: Path) -> list[dict]:
-    """Load golden questions and expected FAQ IDs from a CSV file."""
-    with open(path, "r", encoding="utf-8", newline="") as f:
-        return list(csv.DictReader(f))
 
 def classify_retrieval(case_result: CaseResult, expected_entry: str) -> str | None:
     """Classify retrieval-level correctness.
@@ -149,7 +180,7 @@ def classify_gate(
 ) -> str | None:
     """Classify gate-level decision based on stored gate result.
     
-    Uses the ACTUAL gate decision from RetrievalResult (computed with original thresholds).
+    Uses the ACTUAL gate decision (computed with the current thresholds).
     Does NOT simulate new thresholds - that's done in the sweep separately.
     """
     expected = expected_entry.strip()
@@ -255,158 +286,165 @@ def write_results_to_csv(results: list[CaseResult], path: Path) -> None:
                 r.gate_reranker_reason,
             ])
 
-def get_gate_document(result: RetrievalResult):
-    """Return the candidate accepted or rejected by the answerability gate."""
-    return result.gate.document 
+# Tolerance for the identity check reconstruction == live reranked scores.
+IDENTITY_TOLERANCE = 1e-6
 
 
-def get_gate_entry_id(result: RetrievalResult):
-    """Return the source FAQ ID without its content-version suffix."""
-    return result.gate.document.id.partition(":")[0] if result.gate.document else None
+def case_result_from_cache(case: CaseCache, scores: np.ndarray, settings) -> CaseResult:
+    """Build the full CaseResult for one case from cached raw inputs.
+
+    ``scores`` sind die (re-)konstruierten Reranker-Endscores. Alle Gate-
+    Entscheidungen stammen vom echten AnswerabilityGate, ausgewertet auf
+    den rekonstruierten Scores bzw. den gecachten Chroma-Scores — mit den
+    AKTUELLEN Schwellen, exakt wie in einem Live-Lauf.
+    """
+    chroma_docs = case_documents(case, case.base)
+    ranked = case_ranked_documents(case, scores)
+    second = ranked[1] if len(ranked) > 1 else None
+
+    chroma_entry_ids = [doc.id.partition(":")[0] for doc in chroma_docs]
+    best_chroma = chroma_docs[0] if chroma_docs else None
+
+    c_gate = gate_chroma(case, settings.RAG_MIN_SCORE, settings.RAG_MIN_SCORE_GAP)
+    r_gate = gate_reranker(case, scores, settings.RAG_MIN_SCORE, settings.RAG_MIN_SCORE_GAP)
+
+    case_result = CaseResult(
+        question=case.question,
+        category=case.category,
+        expected_entry=case.expected,
+
+        chroma_top_score=best_chroma.score if best_chroma else 0.0,
+        chroma_entry_id=best_chroma.id.partition(":")[0] if best_chroma else None,
+        chroma_margin=(
+            (chroma_docs[0].score - chroma_docs[1].score)
+            if len(chroma_docs) > 1 else None
+        ),
+        retrieval_hit_top3=(case.expected in chroma_entry_ids[:3] if case.expected else False),
+        retrieval_hit_top5=(case.expected in chroma_entry_ids[:5] if case.expected else False),
+        retrieval_hit_top10=(case.expected in chroma_entry_ids[:10] if case.expected else False),
+
+        reranker_top_score=ranked[0].score if ranked else 0.0,
+        reranker_entry_id=ranked[0].id.partition(":")[0] if ranked else None,
+        reranker_margin=(ranked[0].score - ranked[1].score) if second else None,
+
+        gate_chroma_accepted=c_gate.accepted,
+        gate_chroma_reason=c_gate.reason,
+        gate_chroma_confidence=c_gate.confidence,
+        gate_chroma_entry_id=(c_gate.document.id.partition(":")[0] if c_gate.document else None),
+
+        gate_reranker_accepted=r_gate.accepted,
+        gate_reranker_reason=r_gate.reason,
+        gate_reranker_confidence=r_gate.confidence,
+        gate_reranker_entry_id=(r_gate.document.id.partition(":")[0] if r_gate.document else None),
+
+        score=r_gate.confidence,
+        second_score=second.score if second else None,
+        entry_id=(r_gate.document.id.partition(":")[0] if r_gate.document else None),
+        answer=(r_gate.document.metadata.get("answer") if r_gate.document else "") or "",
+    )
+    case_result.margin = (
+        case_result.score - case_result.second_score
+        if case_result.second_score is not None else None
+    )
+
+    # Classify each level (CURRENT thresholds)
+    case_result.retrieval_verdict = classify_retrieval(case_result, case.expected) or "ok"
+    case_result.reranker_verdict = classify_reranker(case_result, case.expected) or "ok"
+    case_result.gate_reranker_verdict = classify_gate(
+        case_result.gate_reranker_accepted, case_result.gate_reranker_entry_id, case.expected) or "ok"
+    case_result.gate_chroma_verdict = classify_gate(
+                case_result.gate_chroma_accepted, case_result.gate_chroma_entry_id, case.expected) or "ok"
+
+    # Handle known limitations
+    if case_result.gate_reranker_verdict == "false_positive" and case.category in KNOWN_FALSE_POSITIVES:
+        case_result.gate_reranker_verdict = "false_positive (known limitation)"
+
+    case_result.overall_verdict = classify_overall(case_result, case.expected) or "ok"
+    case_result.verdict = case_result.overall_verdict
+    return case_result
+
+
+def _weights_equal(a: dict, b: dict, keys) -> bool:
+    """Vergleicht Gewicht-Listen/Skalare snapshot < - > aktuelle Settings."""
+    for key in keys:
+        va, vb = a.get(key), b.get(key)
+        if isinstance(va, list) or isinstance(vb, list):
+            if va is None or vb is None or len(va) != len(vb):
+                return False
+            if not np.allclose(np.asarray(va, dtype=float),
+                               np.asarray(vb, dtype=float)):
+                return False
+        elif va != vb:
+            return False
+    return True
+
+
+def verify_reconstruction(cases: list[CaseCache], tolerance: float = IDENTITY_TOLERANCE) -> None:
+    """Abort when the reconstruction cannot reproduce the frozen live scores.
+
+    Gilt nur bei UNVERÄNDERTEN Gewichten (Snapshot == aktuelle Settings):
+    dann muss ``case_reranked_scores`` die eingefrorenen Live-Werte bitgenau
+    reproduzieren. Andernfalls sind Rekonstruktionsformel und echter
+    Reranker auseinandergelaufen (Feature-/Code-Änderung ohne Cache-Neubau)
+    — das Ergebnis wäre verlässlich falsch.
+    """
+    snapshot = cases[0].weights_snapshot
+    if snapshot is None:
+        return
+    current = current_weights()
+    if not _weights_equal(snapshot, current,
+                          [k for k in current if k != "centroid_facet_weight_by_name"]):
+        return
+
+    worst, worst_q = 0.0, ""
+    for case in cases:
+        scores = case_reranked_scores(case, resolve_snapshot_weights(case))
+        diff = float(np.max(np.abs(scores - case.reranked_scores))) if len(scores) else 0.0
+        if diff > worst:
+            worst, worst_q = diff, case.question
+    if worst > tolerance:
+        raise SystemExit(
+            f"Reconstruction mismatch: max abs diff {worst:.3e} > {tolerance:.1e} "
+            f"(question: {worst_q!r}). Feature or reranker code changed since the "
+            "cache build — run again with --refresh-cache."
+        )
 
 
 async def main() -> None:
-    """Run each golden case through retrieval, reranking, and gate diagnostics."""
-    settings = get_settings()
-
-    # Initialize components for RagService — the same feature set the live
-    # chatbot uses (build_rerank_features), so the eval measures production
-    # behavior including active centroid facets.
-    embedding_provider = OllamaEmbeddingProvider()
-    vector_store = ChromaVectorStore()
-    features, dm_feature = build_rerank_features()
-    reranker = Reranker(features=features, dm_feature=dm_feature)
-    
-    # Initialize AnswerabilityGate with current settings
-    answerability_gate = AnswerabilityGate(
-        min_score=settings.RAG_MIN_SCORE,
-        min_score_gap=settings.RAG_MIN_SCORE_GAP,
-    )
-    
-    # Create RagService instance
-    rag_service = RagService(
-        embedding_provider=embedding_provider,
-        vector_store=vector_store,
-        reranker=reranker,
-        answerability_gate=answerability_gate,
-    )
-
+    """Evaluate the golden dataset, cache-first (see module docstring)."""
     args = parse_args()
-    output_path = args.output or OUTPUT_PATH
+    settings = get_settings()
     rows = load_cases(GOLDEN_CSV)
 
-    # First pass: Run all retrievals once and collect results
-    case_results: list[CaseResult] = []
-    progress = tqdm(rows, desc="Evaluating", unit="case", leave=False)
-    ok_count = 0
-    for row in progress:
-        question = row["frage"]
-        expected_entry = row["erwartete_entry_id"].strip()
-        
-        # Use RagService.quick_retrieve with eval=True to get full RetrievalResult
-        retrieval_result: RetrievalResult = await rag_service.quick_retrieve(
-            question=question,
-            eval=True,
-        )
-        chroma_entry_ids = [
-            candidate.id.partition(":")[0]
-            for candidate in retrieval_result.chroma
-        ]
+    cases: list[CaseCache] | None = None
+    if not args.no_cache and not args.refresh_cache:
+        cases, _ = load_cache(args.cache, rows)
+        if cases is not None:
+            print(f"Loaded shared cache for {len(cases)} cases from {args.cache}.")
 
-        # Use the gate directly on the chroma retrieval results without reranker
-        chroma_gate = AnswerabilityGate(
-            min_score=settings.RAG_MIN_SCORE,
-            min_score_gap=settings.RAG_MIN_SCORE_GAP,
-        ).evaluate_quick(
-            question,
-            retrieval_result.chroma,
-        )
+    if cases is None:
+        # Live-Lauf: jede Frage einmalig durch den echten RAG-Service; die
+        # Rohwerte wandern in den geteilten Cache, aus dem auch das Tuning
+        # liest.
+        service = create_rag_service()
+        cases = await build_cache(rows, service)
+        if not args.no_cache:
+            save_cache(cases, args.cache)
+            print(f"Shared cache saved to {args.cache} — parameter_tuning and "
+                  "further eval runs reuse it (--refresh-cache to rebuild).")
 
-        # Extract scalars from RetrievalResult (no lists stored)
-        best_chroma = retrieval_result.chroma[0] if retrieval_result.chroma else None
-        best_reranker = retrieval_result.reranker[0] if retrieval_result.reranker else None
-        second_reranker = retrieval_result.reranker[1] if len(retrieval_result.reranker) > 1 else None
-        gate_reranker_doc = get_gate_document(retrieval_result)
-        gate_reranker_entry_id = get_gate_entry_id(retrieval_result)
-        gate_chroma_entry_id = (chroma_gate.document.id.partition(":")[0] if chroma_gate.document else None)
-        
-        case_result = CaseResult(
-            question=question,
-            category=row["kategorie"],
-            expected_entry=expected_entry,
-            
-            # Chroma retrieval - scalars only
-            chroma_top_score=best_chroma.score if best_chroma else 0.0,
-            chroma_entry_id=best_chroma.id.partition(":")[0] if best_chroma else None,
-            chroma_margin=(
-                (best_chroma.score - retrieval_result.chroma[1].score)
-                if best_chroma and len(retrieval_result.chroma) > 1 else None
-            ),
-            retrieval_hit_top3=(
-                expected_entry in chroma_entry_ids[:3]
-                if expected_entry else False
-            ),
+    # Sicherheitsschloss: bei unveränderten Gewichten muss die Rekonstruktion
+    # die Live-Werte des Cache-Builds bitgenau reproduzieren.
+    verify_reconstruction(cases)
 
-            retrieval_hit_top5=(
-                expected_entry in chroma_entry_ids[:5]
-                if expected_entry else False
-            ),
-
-            retrieval_hit_top10=(
-                expected_entry in chroma_entry_ids[:10]
-                if expected_entry else False
-            ),
-            
-            # Reranker - scalars only
-            reranker_top_score=best_reranker.score if best_reranker else 0.0,
-            reranker_entry_id=best_reranker.id.partition(":")[0] if best_reranker else None,
-            reranker_margin=(
-                (best_reranker.score - second_reranker.score)
-                if best_reranker and second_reranker else None
-            ),
-            
-            # Gate without reranker - scalars only
-            gate_chroma_accepted=chroma_gate.accepted,
-            gate_chroma_reason=chroma_gate.reason,
-            gate_chroma_confidence=chroma_gate.confidence,
-            gate_chroma_entry_id=gate_chroma_entry_id,
-
-            # Gate with reranker - scalars only
-            gate_reranker_accepted=retrieval_result.gate.accepted,
-            gate_reranker_reason=retrieval_result.gate.reason,
-            gate_reranker_confidence=retrieval_result.gate.confidence,
-            gate_reranker_entry_id=gate_reranker_entry_id,
-            
-            # Overall
-            score=retrieval_result.gate.confidence,
-            second_score=second_reranker.score if second_reranker else None,
-            entry_id=gate_reranker_entry_id,
-            answer=(gate_reranker_doc.metadata.get("answer") if gate_reranker_doc else "") or "",
-        )
-        
-        # Store margin for overall field
-        case_result.margin = case_result.score - case_result.second_score if case_result.second_score else None
-        
-        # Classify each level (ORIGINAL thresholds)
-        case_result.retrieval_verdict = classify_retrieval(case_result, expected_entry) or "ok"
-        case_result.reranker_verdict = classify_reranker(case_result, expected_entry) or "ok"
-        case_result.gate_reranker_verdict = classify_gate(
-            case_result.gate_reranker_accepted, case_result.gate_reranker_entry_id, expected_entry) or "ok"
-        case_result.gate_chroma_verdict = classify_gate(
-                    case_result.gate_chroma_accepted, case_result.gate_chroma_entry_id, expected_entry) or "ok"
-        
-        # Handle known limitations
-        if case_result.gate_reranker_verdict == "false_positive" and row.get("kategorie") in KNOWN_FALSE_POSITIVES:
-            case_result.gate_reranker_verdict = "false_positive (known limitation)"
-        
-        case_result.overall_verdict = classify_overall(case_result, expected_entry) or "ok"
-        case_result.verdict = case_result.overall_verdict
-
-        case_results.append(case_result)
-        ok_count += case_result.overall_verdict == "ok"
-        progress.set_postfix(ok=f"{ok_count}/{len(case_results)}", verdict=case_result.overall_verdict[:10])
-
-    progress.close()
+    # Endscores für die AKTUELLEN Gewichte rekonstruieren (Gewichtswechsel
+    # im .env invalidieren den Cache nicht, siehe eval_lib).
+    weights = current_weights()
+    case_results: list[CaseResult] = [
+        case_result_from_cache(case, case_reranked_scores(case, weights), settings)
+        for case in cases
+    ]
+    output_path = args.output or OUTPUT_PATH
 
     # Print detailed results table
     print(f"\n{'Question':<35} {'Category':<20} {'Retrieval':>10} {'Reranker':>10} {'Gate':>10}  Overall")

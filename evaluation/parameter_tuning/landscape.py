@@ -18,9 +18,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from app.quality.answerability.answerability_gate import AnswerabilityGate
-from app.vectorstores.models import SearchResult
 
-from .cache import CaseCache
+from evaluation.eval_lib import CaseCache, case_ranked_documents
 
 
 @dataclass
@@ -163,12 +162,7 @@ def validate_against_gate(cases: list[CaseCache], min_score: float, min_gap: flo
     counts = {"tp": 0, "fp": 0, "fn": 0, "wrong": 0, "tn": 0}
 
     for case, row in zip(cases, scores):
-        order = np.argsort(-row, kind="stable")
-        ranked = [
-            SearchResult(id=case.ids[i], content=case.contents[i],
-                         score=float(row[i]), metadata=case.metadata[i])
-            for i in order
-        ]
+        ranked = case_ranked_documents(case, row)
         decision = gate.evaluate_quick(case.question, ranked)
         predicted = decision.document.id.partition(":")[0] if decision.document else None
 

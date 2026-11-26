@@ -5,7 +5,7 @@ from datetime import datetime
 import numpy as np
 import optuna
 
-from .cache import CaseCache, NORMALIZATION_CANDIDATES
+from evaluation.eval_lib import CaseCache, NORMALIZATION_CANDIDATES
 from .landscape import Landscape, counts_at, gate_landscape, robust_f05, validate_against_gate
 from .matrices import FeatureMatrices, rank_cases
 from .search import (
