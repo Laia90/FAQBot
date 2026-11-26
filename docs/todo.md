@@ -8,17 +8,54 @@ Punkte aus der laufenden Session oben, Roadmap unten.
 
 ## 1. Kurzfristig (laufende Session)
 
-- [ ] **`evaluate_rag` mit Trial-1025-Werten (mit DM) laufen lassen** — beide
-      DM-Ersatz-Varianten sind nach Tuning end-to-end schlechter:
-      DM=0/Fallback=False: Overall 101/138 (73.19 %) vs. Baseline 110/138.
-      DM=0/Fallback=True: Tuning-F0.5 0.859 (schlechtester Lauf; der 0.5b-DM
-      ratet bei unsicheren Facetten falsche Labels statt neutral zu bleiben).
-      `.env` ist auf die Trial-1025-Werte (mit DM) zurückgerollt.
-- [ ] **DM-Ersatz-Varianten dokumentieren (negativ abgeschlossen)** — Lektion:
-      Tuning-F0.5 (β=0.5) toleriert viele FN, Overall (tp+tn) nicht; fallweise
-      End-to-End-Eval als Ausschlaggeber nutzen. Falls die DM-Kosten trotzdem
-      drücken: höheres FLOOR/MARGIN (seltenerer DM-Call) oder größeres
-      Modell nur für den Fallback testen — jeweils mit Cache-Rebuild.
+- [x] DM-Ersatz-Experimente (19.11.): DM=0 mit/ohne Zentroid-DM-Fallback
+      getunt und bewertet — beide unter Baseline (F0.5 0.901 bzw. 0.859 vs.
+      0.907 mit DM; e2e 101/138 vs. 110/138). `.env` zurück auf die
+      Trial-1025-Werte (mit DM). Anleitung: `docs/konfiguration-ohne-decision-model.md`.
+- [x] Zentroid-DM-Fallback = EIN Request für alle unsicheren Facetten
+      (jede Facette eine Frage mit eigenem dm_prompt/Criteria statt
+      Request pro Facette); Provider-Interface `decide()` auf per-Frage-Choices
+      umgestellt; Label-Auswahl filtert jetzt auf Facetten-eigene Labels.
+- [x] **Anderes Embedding-Modell testen** — abgeschlossen (26.11.):
+      `EMBEDDING_MODEL=qwen3-embedding:latest` (0.6b), Chroma-Collection
+      `test6` (49 Docs), Zentroide neu gebaut. e2e-Lauf 26.11. 08:14:
+      TPR87/FP1/FN31/Falsch-0/TN19, F0.5 **0.9255**, Precision 98.9 %
+      (vs. nomic-Referenz: 110/138 selbst, aber schlechteres
+      Precision/Recall-Profil; Restfehler sitzen am Gate, nicht am
+      Retrieval — siehe KPI-Kategorien `grenzfall_stichwoerter`,
+      `grenzfall_mehrdeutig`). Tuning-Lauf 26.11. zeigte zusätzlich:
+      das reine TPE-Optimum lag UNTER dem Inkumbenten (0.8969 vs.
+      0.9255, gleiche Metrik) — deshalb sucht der Tuner jetzt mit
+      festem Inkumbent-Enqueue + multivariatem TPE
+      (`evaluation/parameter_tuning/search.py`).
+- [x] **Geteilter Cache für Tuning und Evaluation** — umgesetzt über die
+      gemeinsame Bibliothek `evaluation/eval_lib.py` (Golden-Loading,
+      Service-Assemblierung, Case-Cache, Rekonstruktion). Beide Tools lesen
+      und schreiben `eval/output/cache/golden_case_cache.json`. Bewährte
+      Invalidierung: harte Signale (Embedding-Modell, Chroma-Collection,
+      Prompt-/Facetten-Deklaration, Floor/Margin, DM-Fallback,
+      content_config-Digest, Zentroid-mtime, Golden-Rows, Schema) erzwingen
+      Neubau — reine Gewichtsänderungen werden stattdessen aus den gecachten
+      Raw-Scores nachgerechnet. Dafür schreibt der Reranker jetzt auch
+      0-Gewicht-Features mit ihrem (echten) Raw-Score in den Breakdown.
+      Detail: Eval aus dem Cache arbeitet mit gepinnten DM-Werten
+      (deterministisch, kein Jitter).
+- [x] **Evaluations-Run-DB** — Design stand (2. Fassung, 26.11.):
+      `docs/eval-run-db-design.md`. Umsetzung abgeschlossen (26.11.):
+      `evaluation/run_db.py` (Runs, Detaildaten, Cache-Archiv, Incumbents,
+      KPI-/Health-Snapshots; alles fehlertolerant), Schema-Bump 3 mit
+      `inputs_hash` + DB-Restore in `eval_lib.load_cache`, Tuner-Hook
+      (`study_name = inputs_hash`, Storage = runs.db, DB-Incumbent als
+      Enqueue-Anker, Seed-Migration), Quality-/Loadtest-/Health-/KPI-Hooks,
+      `app_version`-Bump-Konvention dokumentiert (settings.py, 0.2.0),
+      Tests in `tests/Unit/test_run_db.py` (17 Stück) + autouse
+      `isolated_runs_db`-Fixture (Tests fassen die reale DB nie an).
+      Restposten: erster reale Smoke über evaluate_rag + Tuning (§13).
+- [x] **calculate_kpis: Retrieve Potentials sind harte Konstanten** — behoben
+      (26.11.): `retrieval_top3/5/10_coverage` werden jetzt aus dem
+      Results-CSV (`chroma_top_3/5/10`, normalisiert über answerable wie in
+      `evaluate_rag`) berechnet statt auf nomic-Konstanten (0.9492/0.9746)
+      gepinnt zu sein. Verifiziert: 98.31 % / 100 % für den Lauf 26.11.
 - [ ] **request_looper / Load-Profiler** — Latenzbilanz des Live-Configs
       messen, sobald die mit-DM-Konfiguration den 110er-Baseline bestätigt.
 - [ ] **Dokumentation heben** — READMEs auf die Output-Ordnerstruktur

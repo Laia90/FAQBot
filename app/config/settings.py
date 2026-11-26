@@ -7,13 +7,24 @@ class Settings(BaseSettings):
     """Runtime settings populated from environment variables and ``.env``."""
 
     app_name: str = "FAQ-Bot"
-    app_version: str = "0.1.0"
+    # Versions-Konvention: MINOR-Bump (drittes Feld: Abweichung fein) vor
+    # jedem Tuning-/Eval-Lauf, wenn sich Verhalten oder Konfiguration geändert
+    # haben. Die Run-DB (eval/output/runs.db) joint Quality- und Loadtest-Runs
+    # über app_version + config_hash — eine nicht erhöhte Version macht
+    # Läufe fälschlich vergleichbar. Der code_digest in der DB warnt
+    # zusätzlich, wenn der Quellcode sich bei gleicher Version geändert hat.
+    app_version: str = "0.2.0"
 
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "gemma:2b"
     ollama_num_threads: str = "4"
     OLLAMA_NUM_CTX: str = "2048"
     OLLAMA_KEEP_ALIVE: int = -1
+
+    # Embedding-Modell für Chroma-Zugriffe und Zentroiden (Wechsel erfordert
+    # DB-Rebuild + Centroid-Rebuild; der CentroidStore invalidiert sich
+    # selbst über den embedding_model-Check).
+    EMBEDDING_MODEL: str = "nomic-embed-text"
 
     log_level: str = "INFO"
 

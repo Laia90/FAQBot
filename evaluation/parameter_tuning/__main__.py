@@ -3,25 +3,79 @@
 import argparse
 import asyncio
 import json
+import random
 from datetime import datetime
 from pathlib import Path
 
 from app.config.content_settings import content_config
-from evaluation.evaluate_rag import GOLDEN_CSV, load_cases
+from evaluation import run_db
+from evaluation.eval_lib import (
+    DEFAULT_CACHE_PATH,
+    GOLDEN_CSV,
+    build_cache,
+    cache_inputs_hash,
+    create_rag_service,
+    load_cache,
+    load_cases,
+    save_cache,
+)
 
 from .calibration import calibrate, resolve_base_weights
-from .cache import build_cache, save_cache, load_cache
 from .finalize import finalize
 from .matrices import build_matrices
-from .search import run_search
-from .service import create_rag_service
+from .search import evaluate_params, incumbent_params, run_search
 from .tuning_config import load_tuning_config
 
 
 # Artefakte liegen unter <repo>/eval/output/Tuning (unabhängig vom cwd).
-# parents[3], weil dieses Modul eine Ebene tiefer liegt als evaluate_rag.py.
 OUTPUT_DIR = Path(__file__).resolve().parents[3] / "eval" / "output" / "Tuning"
 REPO_DIR = Path(__file__).resolve().parents[2]
+
+
+def _seed_migration_if_empty(base: dict, prompt_names: list[str],
+                             matrices, tune_config, cases) -> None:
+    """Bei leerer Run-DB den Env-Inkumbenten als ersten Tuning-Eintrag anlegen.
+
+    So hat jede frische DB sofort einen Anker: ``best_incumbent`` fällt
+    sonst bis zum ersten fertigen Tuning-Lauf auf den Env-Inkumbent
+    zurück, obwohl der produktive Stand bereits ein Ergebnis hat.
+    (Explicit überschreibt ``best_f05 DESC`` den Seed-Eintrag ab dem
+    ersten echten Lauf automatisch.)
+    """
+    if run_db.count_runs() or not cases:
+        return
+    inputs_hash = cache_inputs_hash()
+    seed_f05, seed_min_score, seed_min_gap = evaluate_params(
+        cases, matrices, prompt_names, tune_config, base,
+        incumbent_params(base, prompt_names, tune_config))
+    run_id = run_db.start_run(
+        "tuning", inputs_hash=inputs_hash, notes="seed migration: env incumbent")
+    run_db.record_tuning_run(
+        run_id,
+        study_name=inputs_hash,
+        n_trials=0,
+        best_trial=None,
+        best_f05=seed_f05,
+        incumbent_source="seed_env",
+        recommended_settings={
+            "INTENT_WEIGHT": base["intent_weight"],
+            "INTENT_MATCH_BONUS": base["intent_bonus"],
+            "INTENT_MISMATCH_PENALTY": base["intent_penalty"],
+            "KEYWORD_WEIGHT": base["kw_weight"],
+            "KEYWORD_MATCH_NORMALIZATION": base["normalization"],
+            "DECISION_MODEL_WEIGHTS": list(base["dm_weights"]),
+            "CENTROID_FACET_WEIGHTS": list(base["centroid_facet_weights"]),
+            "CENTROID_MATCH_BONUS": base["centroid_bonus"],
+            "CENTROID_MATCH_PENALTY": base["centroid_penalty"],
+            "RAG_MIN_SCORE": seed_min_score,
+            "RAG_MIN_SCORE_GAP": seed_min_gap,
+        },
+        best_trial_params=None,
+        boundary_warnings=[],
+        calibration_passed=True,
+    )
+    run_db.finish_run(run_id, "done")
+    print(f"Run-DB seed migration: env incumbent recorded (best_f05={seed_f05:.3f}).")
 
 
 def main() -> None:
@@ -34,7 +88,9 @@ def main() -> None:
                         help="Tuning-Gruppen-Konfiguration (yaml); fehlt sie, "
                              "werden alle Gruppen getunt.")
     parser.add_argument("--study-db", type=str, default=None,
-                        help="Optuna storage URL, e.g. sqlite:///tuning.db (omit: in-memory)")
+                        help="Optuna storage URL, e.g. sqlite:///tuning.db "
+                             "(default: die Run-DB eval/output/runs.db, mit "
+                             "Study-Name = inputs_hash)")
     parser.add_argument("--seed", type=int, default=None,
                         help="Optuna sampler seed. Omit (default) to derive: "
                              "reused from the loaded cache for reproducibility, "
@@ -42,8 +98,9 @@ def main() -> None:
                              "search never overfits one DM sample. An explicit "
                              "value always wins.")
     parser.add_argument("--cache", type=Path,
-                        default=OUTPUT_DIR / "tuning_case_cache.json",
-                        help="Persisted retrieval cache (json).")
+                        default=DEFAULT_CACHE_PATH,
+                        help="Shared eval/tuning cache (json). Default: "
+                             f"{DEFAULT_CACHE_PATH}")
     parser.add_argument("--refresh-cache", action="store_true",
                         help="Discard the persisted cache and re-retrieve all "
                              "golden cases live. Required after changes to the "
@@ -60,9 +117,9 @@ def main() -> None:
     cases = None
     run_seed = args.seed
     if not args.refresh_cache:
-        cases, cached_seed = load_cache(args.cache, rows, prompt_names)
+        cases, cached_seed = load_cache(args.cache, rows)
         if cases is not None:
-            print(f"Loaded persisted cache for {len(cases)} cases from "
+            print(f"Loaded shared cache for {len(cases)} cases from "
                   f"{args.cache} (--refresh-cache to rebuild).")
             # Reproduzierbar auf derselben Matrix: Seed aus dem Cache —
             # außer der Aufrufer erzwingt explizit einen anderen.
@@ -71,13 +128,12 @@ def main() -> None:
         # Frische Matrix = frischer Würfelwurf der DM-Werte: mit zufälligem
         # Seed suchen, damit kein einzelnes Würfelergebnis überoptimiert wird.
         if run_seed is None:
-            import random
             run_seed = random.SystemRandom().randrange(2**31)
         service = create_rag_service()
         cases = asyncio.run(build_cache(rows, service))
         save_cache(cases, args.cache, sampler_seed=run_seed)
-        print(f"Retrieval cache saved to {args.cache} — later runs reuse it "
-              "until you pass --refresh-cache.")
+        print(f"Shared cache saved to {args.cache} — evaluate_rag and later "
+              "runs reuse it until you pass --refresh-cache.")
 
     print(f"Sampler seed: {run_seed}" if run_seed is not None else "Sampler seed: None")
     matrices = build_matrices(cases)
@@ -95,14 +151,57 @@ def main() -> None:
         return
     print("Calibration passed: matrix scores match the live reranker.")
 
-    study_name = f"tuning_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    study = run_search(cases, matrices, prompt_names, n_trials=args.trials,
-                       storage=args.study_db, study_name=study_name, seed=run_seed,
-                       config=tune_config, base=base)
+    # --------------------------------------------- Run-DB: Run anlegen ----
+    inputs_hash = cache_inputs_hash()
+    study_db = args.study_db or f"sqlite:///{run_db.RUNS_DB.as_posix()}"
+    study_name = inputs_hash or f"tuning_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    run_id = run_db.start_run(
+        "tuning", inputs_hash=inputs_hash, seed=run_seed, notes=study_db)
+    _seed_migration_if_empty(base, prompt_names, matrices, tune_config, cases)
 
-    report = finalize(cases, matrices, prompt_names, study,
-                      config=tune_config, base=base)
-    args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    # Bisher beste Tuning-Ergebnisse auf identischen Rohdaten als weitere
+    # fest eingespeiste Startpunkte einspeisen.
+    extra_incumbents: list[dict] = []
+    db_incumbent = run_db.best_incumbent(inputs_hash) if inputs_hash else None
+    if db_incumbent and db_incumbent.get("trial_params"):
+        active_names = set(incumbent_params(base, prompt_names, tune_config))
+        extra = {k: v for k, v in db_incumbent["trial_params"].items()
+                 if k in active_names}
+        if extra:
+            extra_incumbents.append(extra)
+            print(f"DB incumbent enqueued as extra start point "
+                  f"(best_f05={db_incumbent['best_f05']:.3f} "
+                  f"from study {db_incumbent['study_name']}).")
+
+    try:
+        study = run_search(cases, matrices, prompt_names, n_trials=args.trials,
+                           storage=study_db, study_name=study_name,
+                           seed=run_seed, config=tune_config, base=base,
+                           extra_incumbents=extra_incumbents)
+
+        report = finalize(cases, matrices, prompt_names, study,
+                          config=tune_config, base=base)
+        args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False),
+                               encoding="utf-8")
+        run_db.finish_run(run_id, "done")
+    except Exception as ex:  # noqa: BLE001 - Run im Logbuch markieren
+        run_db.finish_run(run_id, "failed")
+        raise
+
+    # ---------------------------------------- Run-DB: Ergebnis parken ----
+    best_params = study.best_trials[0].params if study.best_trials else None
+    run_db.record_tuning_run(
+        run_id,
+        study_name=study_name,
+        n_trials=args.trials,
+        best_trial=report["best_trial"],
+        best_f05=report["best_f05"],
+        incumbent_source="db" if db_incumbent else "env",
+        recommended_settings=report["recommendation"],
+        best_trial_params=best_params,
+        boundary_warnings=report["boundary_warnings"],
+        calibration_passed=cal["passed"],
+    )
 
     print(f"\nBest F0.5: {report['best_f05']:.3f} (trial {report['best_trial']})")
     for k, v in report["recommendation"].items():

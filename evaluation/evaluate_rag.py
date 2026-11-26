@@ -24,6 +24,8 @@ from pathlib import Path
 import numpy as np
 
 from app.config.settings import get_settings
+from evaluation import run_db
+from evaluation.calculate_kpis import calc_fbeta, calc_precision
 from evaluation.eval_lib import (
     DEFAULT_CACHE_PATH,
     GOLDEN_CSV,
@@ -410,6 +412,52 @@ def verify_reconstruction(cases: list[CaseCache], tolerance: float = IDENTITY_TO
         )
 
 
+def _record_quality_run_in_db(case_results, cases, settings, weights) -> None:
+    """Quality-Run inkl. Detaildaten in die Run-DB schreiben.
+
+    Fehlertolerant: Ein DB-Ausfall darf die Evaluation nie scheitern
+    lassen (alle run_db-Helper warnen nur). Counts/F0.5 laufen wie in
+    ``calculate_kpis`` (``wrong_entry`` zählt gegen Coverage-Recall,
+    Precision und F0.5).
+    """
+    # Verdict-Zählung identisch zu calculate_kpis.calculate_quality_kpis.
+    answerable = [c for c in case_results if c.expected_entry.strip()]
+    unanswerable = [c for c in case_results if not c.expected_entry.strip()]
+
+    tp = sum(1 for c in answerable if c.overall_verdict == "ok")
+    fn = sum(1 for c in answerable if c.overall_verdict == "overall_miss")
+    wrong = sum(1 for c in answerable if c.overall_verdict == "wrong_entry")
+    fp = sum(1 for c in unanswerable if "false_positive" in c.overall_verdict)
+    tn = sum(1 for c in unanswerable if c.overall_verdict == "ok")
+
+    precision = calc_precision(tp, fp + wrong)
+    f05 = calc_fbeta(tp, fp + wrong, fn, wrong, beta=0.5)
+
+    counts = {"tp": tp, "fp": fp, "fn": fn, "wrong": wrong, "tn": tn}
+
+    try:
+        run_id = run_db.start_run(
+            "quality",
+            golden_hash=run_db.file_hash(GOLDEN_CSV),
+            inputs_hash=cache_inputs_hash(),
+            config_hash=run_db.config_hash(
+                cases[0].weights_snapshot if cases else {},
+                extra={
+                    "RAG_MIN_SCORE": settings.RAG_MIN_SCORE,
+                    "RAG_MIN_SCORE_GAP": settings.RAG_MIN_SCORE_GAP,
+                },
+            ),
+            collection_name=settings.CHROMA_COLLECTION,
+        )
+        run_db.record_quality_run(
+            run_id, counts, f05, precision, weights_used=weights,
+        )
+        run_db.record_case_results(run_id, case_results)
+        run_db.finish_run(run_id, "done")
+    except Exception as ex:  # pragma: no cover - reine Vorsicht
+        print(f"  run-db: quality run not recorded ({ex}).")
+
+
 async def main() -> None:
     """Evaluate the golden dataset, cache-first (see module docstring)."""
     args = parse_args()
@@ -458,6 +506,9 @@ async def main() -> None:
     # Write full results to CSV
     write_results_to_csv(case_results, output_path)
     print(f"\nDetailed results written to: {output_path}")
+
+    # ------------------------------------------------ Run-DB (fehlertolerant)
+    _record_quality_run_in_db(case_results, cases, settings, weights)
 
     # Summary statistics
     total_cases = len(case_results)

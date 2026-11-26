@@ -13,7 +13,7 @@ import optuna
 from optuna.samplers import TPESampler
 
 from .calibration import resolve_base_weights
-from .cache import CaseCache, NORMALIZATION_CANDIDATES
+from evaluation.eval_lib import CaseCache, NORMALIZATION_CANDIDATES
 from .landscape import gate_landscape
 from .matrices import FeatureMatrices, rank_cases
 from .tuning_config import TuningConfig
@@ -132,18 +132,92 @@ def make_objective(cases: list[CaseCache], matrices: FeatureMatrices,
     return objective
 
 
+def evaluate_params(cases: list[CaseCache], matrices: FeatureMatrices,
+                    prompt_names: list[str], config: TuningConfig, base: dict,
+                    params: dict):
+    """Bewertet ein Parameter-Dict ohne Optuna: Gate-Landschaft am Punkt.
+
+    Liefert ``(best_f05, min_score, min_gap)`` des besten Threshold-Paars —
+    Bauplan identisch mit ``make_objective``.
+    """
+    answerable = np.array([bool(c.expected) for c in cases])
+    expected = [c.expected for c in cases]
+    facet_names = matrices.facet_names
+
+    scores = matrices.scores(**scores_kwargs(params, prompt_names, facet_names))
+    top, gap, predicted = rank_cases(cases, scores)
+    correct = np.array([pred == exp if exp else False
+                        for pred, exp in zip(predicted, expected)])
+    land = gate_landscape(top, gap, correct, answerable)
+    return land.best_f05, land.min_score, land.min_gap
+
+
+def incumbent_params(base: dict, prompt_names: list[str], config: TuningConfig) -> dict:
+    """Aktuelle (.env-)Gewichte als Optuna-Fixed-Params für enqueue_trial.
+
+    Nur die aktiven Gruppen eintragen — Parameter deaktivierter Gruppen
+    werden im Trial ohnehin auf ``base`` gepinnt (siehe ``_pin_disabled``)
+    und dürfen nicht als Fixed-Params auftauchen, die nie gesampelt werden.
+    """
+    params: dict = {}
+    if config.intent:
+        params.update(
+            intent_weight=base["intent_weight"],
+            intent_bonus=base["intent_bonus"],
+            intent_penalty=base["intent_penalty"],
+        )
+    if config.keyword:
+        params["keyword_normalization"] = int(base["normalization"])
+        params["keyword_weight"] = base["kw_weight"]
+    if config.decision_model:
+        params.update({f"dm_{i}": float(v)
+                       for i, v in enumerate(base["dm_weights"])})
+    if config.centroid:
+        params["centroid_bonus"] = base["centroid_bonus"]
+        params["centroid_penalty"] = base["centroid_penalty"]
+        params.update({f"centroid_w_{i}": float(v)
+                       for i, v in enumerate(base["centroid_facet_weights"])})
+    return params
+
+
 def run_search(cases, matrices, prompt_names, n_trials: int,
                storage: str | None, study_name: str, seed: int | None,
-               config: TuningConfig, base: dict) -> optuna.Study:
-    """Create/continue a TPE study and optimize the objective."""
+               config: TuningConfig, base: dict,
+               extra_incumbents: list[dict] | None = None) -> optuna.Study:
+    """Create/continue a TPE study and optimize the objective.
+
+    Der Inkumbent (Snapshot-Gewichte, i. d. R. die aktuelle .env) wird als
+    erster Trial fest eingespeist: TPE startet damit in der Region, die den
+    produktiven Stand repräsentiert, statt sie nach 2000 Trials evtl. nie
+    zu treffen (ist 2026-11-26 tatsächlich passiert — Inkumbent 0.9255,
+    reines TPE-Optimum 0.8969).
+
+    ``extra_incumbents``: weitere fest eingespeiste Startpunkte aus der
+    Run-DB (bisher beste Tuning-Ergebnisse auf identischen Rohdaten,
+    ``run_db.best_incumbent``) — so baut jede Studie auf den bisherigen
+    Ergebnissen auf statt wieder bei null zu beginnen.
+    """
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(
         direction="maximize",
-        sampler=TPESampler(seed=seed),
+        # multivariate=True: Die Gewichte sind stark korreliert (Bonus gegen
+        # Gewicht, Penalty gegen Floor) — ein unabhängig pro Dimension
+        # sampelndes TPE brauchte für diese 14-d-Landschaft 2000 Trials,
+        # ohne die Region des Inkumbenten zu treffen (26.11.2026). Mit
+        # multivariatem TPE lernt der Sampler Kovarianzen zwischen den
+        # Dimensionen und findet Korridore schnell; der fest eingespeiste
+        # Inkumbent-Trial (enqueue oben) liefert den Anker.
+        sampler=TPESampler(seed=seed, multivariate=True),
         storage=storage,
         study_name=study_name,
         load_if_exists=True,
     )
+    start = incumbent_params(base, prompt_names, config)
+    if start:
+        study.enqueue_trial(start, skip_if_exists=True)
+    for extra in extra_incumbents or []:
+        if extra:
+            study.enqueue_trial(extra, skip_if_exists=True)
     study.optimize(
         make_objective(cases, matrices, prompt_names, config, base),
         n_trials=n_trials, show_progress_bar=True)

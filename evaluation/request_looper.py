@@ -29,6 +29,8 @@ WORKLOAD_FILE = EVAL_DATA / "synthetic_load_workload.csv"
 VENV = PROJECT_ROOT / ".venv" / "Scripts" / "python.exe"
 base_url = "http://127.0.0.1:8000"
 
+from evaluation import run_db  # noqa: E402 - Run-DB-Logbuch (fehlertolerant)
+
 endpoints = {
              "chat": f"{base_url}/chat",
              "quick": f"{base_url}/chat/quick",
@@ -292,15 +294,30 @@ async def main() -> None:
         endpoint_name = next(
             name for name, url in endpoints.items() if url == endpoint
         )
-        await loop_requests(
-            thread_range=thread_range,
-            endpoints=[endpoint],
-            messages=messages,
-            conversation_ids=conversation_ids,
-            repeats=repeats,
-            profiler_output_path=str(EVAL_OUTPUT / f"load-test-{endpoint_name}.csv"),
-            profiler_output_format="csv",
-        )
+        csv_path = str(EVAL_OUTPUT / f"load-test-{endpoint_name}.csv")
+        run_id = run_db.start_run("loadtest", notes=endpoint_name)
+        try:
+            await loop_requests(
+                thread_range=thread_range,
+                endpoints=[endpoint],
+                messages=messages,
+                conversation_ids=conversation_ids,
+                repeats=repeats,
+                profiler_output_path=csv_path,
+                profiler_output_format="csv",
+            )
+        except Exception:
+            run_db.finish_run(run_id, "failed")
+            raise
+        # Messwerte aus der Profiler-CSV in die Run-DB übernehmen
+        # (fehlertolerant — der Loadtest-Ertrag bleibt erhalten).
+        try:
+            with open(csv_path, "r", encoding="utf-8", newline="") as f:
+                rows = list(csv.DictReader(f))
+            run_db.record_loadtest_requests(run_id, rows)
+            run_db.finish_run(run_id, "done")
+        except OSError as ex:
+            print(f"  run-db: loadtest rows not recorded ({ex}).")
 
 if __name__ == "__main__":
     asyncio.run(main())

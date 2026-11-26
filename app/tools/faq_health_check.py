@@ -23,6 +23,15 @@ from app.quality.ranking.reranker import Reranker
 from app.vectorstores.base import VectorStore
 from app.vectorstores.temp_chroma import TempChromaStore
 
+# Run-DB-Logbuch: nur im Repo-Betrieb verfügbar (fehlertolerant, im
+# Deployment ohne evaluation/-Paket schlicht deaktiviert).
+try:
+    from app.config.settings import get_settings
+    from evaluation import run_db
+except ImportError:  # pragma: no cover - Deployment ohne evaluation/
+    run_db = None
+    get_settings = None
+
 if TYPE_CHECKING:
     from app.embeddings.base import EmbeddingProvider
     from app.documents.faq_loader_csv import FAQLoaderCSV
@@ -116,14 +125,16 @@ class FAQHealthCheckService:
 
                 report = await self._run_qa_checks(temp_store, faq_document.entries)
 
-                self._write_health_check_to_file(
+                report_path = self._write_health_check_to_file(
                     result=report,
                     output_dir=Path(__file__).resolve().parents[3]
                     / "eval"
                     / "output"
                     / "Qualitätsevaluation",
                 )
-
+                self._record_health_check_in_db(report, report_path,
+                                                len(faq_document.entries),
+                                                [e.id for e in faq_document.entries])
 
                 logger.info("QA checks completed, status: %s", report.status)
                 return report
@@ -434,6 +445,38 @@ class FAQHealthCheckService:
             health_rate=health_rate,
             unhealthy_ids=unhealthy_ids,
         )
+
+    def _record_health_check_in_db(
+        self,
+        report: FAQHealthCheckReport,
+        report_path: 'Path',
+        n_docs: int,
+        entry_ids: list[str],
+    ) -> None:
+        """Health-Check in die Run-DB schreiben (fehlertolerant)."""
+        if run_db is None:
+            return
+        try:
+            settings = get_settings()
+            # Fingerprint über die FAQ-Entry-IDs (enthalten den Content-
+            # Hash, "ID:hash") — erfasst jeden inhaltlichen Stand.
+            fingerprint = run_db.collection_fingerprint(entry_ids)
+            run_id = run_db.start_run(
+                "health_check",
+                collection_name=settings.CHROMA_COLLECTION,
+                notes=str(report_path),
+            )
+            run_db.record_health_check(
+                run_id,
+                report=report.model_dump(),
+                fingerprint=fingerprint,
+                n_docs=n_docs,
+                collection_name=settings.CHROMA_COLLECTION,
+                changed_at=run_db.collection_changed_at(settings),
+            )
+            run_db.finish_run(run_id, "done")
+        except Exception as ex:  # pragmatisch: niemals QA scheitern lassen
+            logger.warning("Run-DB: health check not recorded (%s)", ex)
 
     def _write_health_check_to_file(
         self,

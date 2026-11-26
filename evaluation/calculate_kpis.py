@@ -7,10 +7,25 @@ point can save the calculated KPIs as JSON.
 
 import csv
 import json
+import sys
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from statistics import mean, stdev
+
+try:
+    from evaluation import run_db
+except ImportError:
+    # Script-Start (``python evaluation/calculate_kpis.py``) ohne Repo-Root
+    # im sys.path: Pfad ergänzen und erneut versuchen, sonst fehlertolerant
+    # ohne Run-DB arbeiten.
+    _repo_root = str(Path(__file__).resolve().parents[1])
+    if _repo_root not in sys.path:
+        sys.path.insert(0, _repo_root)
+    try:
+        from evaluation import run_db
+    except ImportError:
+        run_db = None
 
 
 def load_csv(filepath: Path) -> list[dict]:
@@ -177,6 +192,11 @@ def calc_fbeta(tp, fp, fn, wrong, beta=0.5):
     )
 
 
+def parse_bool(value) -> bool:
+    """Parse truthy CSV values ('True', 'true', '1', 'yes') to bool."""
+    return str(value).strip().lower() in {"true", "1", "yes", "y"}
+
+
 
 def calculate_quality_kpis(results_file: Path) -> dict:
     """Aggregate quality scores and answerability metrics from one results CSV."""
@@ -301,9 +321,26 @@ def calculate_quality_kpis(results_file: Path) -> dict:
         if r["retrieval_verdict"] == "ok"
     )
 
-    retrieval_top3_coverage = 0.9492
-    retrieval_top5_coverage = 0.9746
-    retrieval_top10_coverage = 0.9746
+    # Top-k-Hits: evaluate_rag setzt retrieval_hit_topk nur für answerable
+    # Cases und normalisiert durch deren Anzahl — hier identisch nachbilden
+    # (vorher standen hier harte nomic-Konstanten).
+    retrieval_top3_coverage = (
+        sum(parse_bool(r["chroma_top_3"]) for r in answerable_rows)
+        / len(answerable_rows)
+        if answerable_rows else 0
+    )
+
+    retrieval_top5_coverage = (
+        sum(parse_bool(r["chroma_top_5"]) for r in answerable_rows)
+        / len(answerable_rows)
+        if answerable_rows else 0
+    )
+
+    retrieval_top10_coverage = (
+        sum(parse_bool(r["chroma_top_10"]) for r in answerable_rows)
+        / len(answerable_rows)
+        if answerable_rows else 0
+    )
 
     # =====================================================
     # RERANKER KPIS
@@ -967,7 +1004,17 @@ def generate_kpi_report(eval_dirs: Path | list[Path], run_id: str | None = None)
     latency_score = max( 0,(1 - kpis['latency']['p95_response_time_ms'] / 500)) * 30
     confidence_score = (kpis['quality']['gate_precision'] * 20)
     kpis['composite_health_score'] = round(quality_score + latency_score + confidence_score, 1)
-    
+
+    # Run-DB: KPI-Snapshot als Werte archivieren (fehlertolerant).
+    if run_db is not None:
+        try:
+            run_id = run_db.start_run("kpi", notes=json.dumps(
+                kpis.get("files_analyzed") or {}, ensure_ascii=False))
+            run_db.record_kpi_report(run_id, kpis)
+            run_db.finish_run(run_id, "done")
+        except Exception as ex:  # pragma: no cover - reine Vorsicht
+            print(f"  run-db: kpi report not recorded ({ex}).")
+
     return kpis
 
 
