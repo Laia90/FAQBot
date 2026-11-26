@@ -25,13 +25,17 @@ FLOAT_RANGES = {
     "keyword_weight": (0.0, 1.0),
     "centroid_bonus": (0.0, 1.0),
     "centroid_penalty": (0.0, 1.0),
+    "instruction_bonus": (0.0, 1.0),
+    "instruction_penalty": (0.0, 1.0),
 }
 DM_RANGE = (0.0, 1.0)           # per decision-model prompt
 CENTROID_WEIGHT_RANGE = (0.0, 2.0)  # per centroid facet
+INSTRUCTION_WEIGHT_RANGE = (0.0, 2.0)  # per aspect (R7)
 
 
 def _pin_disabled(params: dict, prompt_names: list[str],
-                  facet_names: list[str], config: TuningConfig, base: dict) -> None:
+                  facet_names: list[str], config: TuningConfig, base: dict,
+                  aspect_names: list[str] | None = None) -> None:
     """Overwrite disabled-group params with their snapshot values (in place)."""
     if not config.intent:
         for name in ("intent_weight", "intent_bonus", "intent_penalty"):
@@ -47,6 +51,11 @@ def _pin_disabled(params: dict, prompt_names: list[str],
         params["centroid_penalty"] = base["centroid_penalty"]
         for i in range(len(facet_names)):
             params[f"centroid_w_{i}"] = base["centroid_facet_weights"][i]
+    if not config.instruction:
+        params["instruction_bonus"] = base["instruction_bonus"]
+        params["instruction_penalty"] = base["instruction_penalty"]
+        for i in range(len(aspect_names or [])):
+            params[f"instr_{i}"] = base["instruction_weights"][i]
 
 
 def sample_params(
@@ -55,6 +64,7 @@ def sample_params(
     facet_names: list[str],
     config: TuningConfig,
     base: dict,
+    aspect_names: list[str] | None = None,
 ) -> dict:
     """Sample enabled groups, take snapshot values for disabled ones."""
     params: dict = {}
@@ -74,7 +84,15 @@ def sample_params(
         for i in range(len(facet_names)):
             params[f"centroid_w_{i}"] = trial.suggest_float(
                 f"centroid_w_{i}", *CENTROID_WEIGHT_RANGE)
-    _pin_disabled(params, prompt_names, facet_names, config, base)
+    if config.instruction and aspect_names:
+        params["instruction_bonus"] = trial.suggest_float(
+            "instruction_bonus", *FLOAT_RANGES["instruction_bonus"])
+        params["instruction_penalty"] = trial.suggest_float(
+            "instruction_penalty", *FLOAT_RANGES["instruction_penalty"])
+        for i in range(len(aspect_names)):
+            params[f"instr_{i}"] = trial.suggest_float(
+                f"instr_{i}", *INSTRUCTION_WEIGHT_RANGE)
+    _pin_disabled(params, prompt_names, facet_names, config, base, aspect_names)
     return params
 
 
@@ -84,6 +102,7 @@ def complete_params(
     facet_names: list[str],
     config: TuningConfig,
     base: dict,
+    aspect_names: list[str] | None = None,
 ) -> dict:
     """Restore disabled-group values on an Optuna best_params dict.
 
@@ -91,13 +110,14 @@ def complete_params(
     best_params, but scores_kwargs() needs a complete dict.
     """
     p = dict(best_params)
-    _pin_disabled(p, prompt_names, facet_names, config, base)
+    _pin_disabled(p, prompt_names, facet_names, config, base, aspect_names)
     return p
 
 
-def scores_kwargs(params: dict, prompt_names: list[str], facet_names: list[str]) -> dict:
+def scores_kwargs(params: dict, prompt_names: list[str], facet_names: list[str],
+                  aspect_names: list[str] | None = None) -> dict:
     """Translate a search parameter dict into FeatureMatrices.scores kwargs."""
-    return dict(
+    kwargs = dict(
         intent_weight=params["intent_weight"],
         bonus=params["intent_bonus"],
         penalty=params["intent_penalty"],
@@ -108,6 +128,13 @@ def scores_kwargs(params: dict, prompt_names: list[str], facet_names: list[str])
         centroid_bonus=params["centroid_bonus"],
         centroid_penalty=params["centroid_penalty"],
     )
+    if aspect_names:
+        kwargs.update(
+            instruction_weights=[params[f"instr_{i}"] for i in range(len(aspect_names))],
+            instruction_bonus=params.get("instruction_bonus", 0.0),
+            instruction_penalty=params.get("instruction_penalty", 0.0),
+        )
+    return kwargs
 
 
 def make_objective(cases: list[CaseCache], matrices: FeatureMatrices,
@@ -116,10 +143,16 @@ def make_objective(cases: list[CaseCache], matrices: FeatureMatrices,
     answerable = np.array([bool(c.expected) for c in cases])
     expected = [c.expected for c in cases]
     facet_names = matrices.facet_names
+    aspect_names = matrices.aspect_names
 
     def objective(trial: optuna.Trial) -> float:
-        p = sample_params(trial, prompt_names, facet_names, config, base)
-        scores = matrices.scores(**scores_kwargs(p, prompt_names, facet_names))
+        p = sample_params(trial, prompt_names, facet_names, config, base,
+                          aspect_names)
+        scores = matrices.scores(
+            **scores_kwargs(p, prompt_names, facet_names, aspect_names),
+            instruction_threshold=base["instruction_threshold"],
+            instruction_margin=base["instruction_margin"],
+        )
         top, gap, predicted = rank_cases(cases, scores)
         correct = np.array([pred == exp if exp else False
                             for pred, exp in zip(predicted, expected)])
@@ -143,8 +176,13 @@ def evaluate_params(cases: list[CaseCache], matrices: FeatureMatrices,
     answerable = np.array([bool(c.expected) for c in cases])
     expected = [c.expected for c in cases]
     facet_names = matrices.facet_names
+    aspect_names = matrices.aspect_names
 
-    scores = matrices.scores(**scores_kwargs(params, prompt_names, facet_names))
+    scores = matrices.scores(
+        **scores_kwargs(params, prompt_names, facet_names, aspect_names),
+        instruction_threshold=base["instruction_threshold"],
+        instruction_margin=base["instruction_margin"],
+    )
     top, gap, predicted = rank_cases(cases, scores)
     correct = np.array([pred == exp if exp else False
                         for pred, exp in zip(predicted, expected)])
@@ -152,7 +190,8 @@ def evaluate_params(cases: list[CaseCache], matrices: FeatureMatrices,
     return land.best_f05, land.min_score, land.min_gap
 
 
-def incumbent_params(base: dict, prompt_names: list[str], config: TuningConfig) -> dict:
+def incumbent_params(base: dict, prompt_names: list[str], config: TuningConfig,
+                     aspect_names: list[str] | None = None) -> dict:
     """Aktuelle (.env-)Gewichte als Optuna-Fixed-Params für enqueue_trial.
 
     Nur die aktiven Gruppen eintragen — Parameter deaktivierter Gruppen
@@ -177,6 +216,11 @@ def incumbent_params(base: dict, prompt_names: list[str], config: TuningConfig) 
         params["centroid_penalty"] = base["centroid_penalty"]
         params.update({f"centroid_w_{i}": float(v)
                        for i, v in enumerate(base["centroid_facet_weights"])})
+    if config.instruction and aspect_names:
+        params["instruction_bonus"] = base["instruction_bonus"]
+        params["instruction_penalty"] = base["instruction_penalty"]
+        params.update({f"instr_{i}": float(v)
+                       for i, v in enumerate(base["instruction_weights"])})
     return params
 
 
@@ -212,7 +256,8 @@ def run_search(cases, matrices, prompt_names, n_trials: int,
         study_name=study_name,
         load_if_exists=True,
     )
-    start = incumbent_params(base, prompt_names, config)
+    start = incumbent_params(base, prompt_names, config,
+                             getattr(matrices, "aspect_names", []))
     if start:
         study.enqueue_trial(start, skip_if_exists=True)
     for extra in extra_incumbents or []:

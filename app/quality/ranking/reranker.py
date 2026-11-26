@@ -2,6 +2,7 @@ from app.vectorstores.models import SearchResult
 from app.quality.ranking.ranking_feature import RankingFeature
 from app.quality.ranking.decision_model_feature import DecisionModelFeature
 from app.quality.ranking.dm_single_feature import DMSingleFeature
+from app.quality.ranking.instruction_feature import InstructionMatchFeature
 
 class Reranker:
     """Apply ranking features to retrieval results and retain their raw scores."""
@@ -30,6 +31,11 @@ class Reranker:
     def dm_feature(self) -> DecisionModelFeature | None:
         """The shared DecisionModelFeature (for explicit priming in eval builds)."""
         return self._dm_feature
+
+    @property
+    def instruction_features(self) -> list[InstructionMatchFeature]:
+        """Instruktions-Features (R7) dieses Rerankers — für den Eval-Cache."""
+        return [f for f in self._features if isinstance(f, InstructionMatchFeature)]
 
     async def rerank(
         self,
@@ -81,6 +87,18 @@ class Reranker:
                 if active_prompts:
                     await self._dm_feature.prime_cache(query, candidates,
                                                        questions=active_prompts)
+
+        # Instruktions-Features (R7): Embed-Calls, also nur mit echtem Gewicht
+        # — im Eval-Pfad dagegen gewichtsunabhängig, damit der Cache die
+        # Roh-Cos-Werte immer enthält (gleiches Muster wie der DM-Prime).
+        instruction_features = self.instruction_features
+        if instruction_features and (
+            eval or any(f.weight != 0 for f in instruction_features)
+        ):
+            for feature in instruction_features:
+                if eval or feature.weight != 0:
+                    await feature.prime_query(query)
+                    await feature.prime_candidates(candidates)
 
         for candidate in candidates:
             final_score = candidate.score

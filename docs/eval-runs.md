@@ -9,7 +9,8 @@ Collection `test6-cosine`, DE-Prompts.
 2. **Stufe 1 Einzelfaktoren** auf derselben Matrix: **R3.2** (nur DM), **R3.1** (nur Zentroiden), **R1.1s** (nur Instruktion, EN) — je Arm frisch getunt, Vergleich via `--mode compare`
 3. **Stufe 2 Kombis** nur mit gerechtfertigten Faktoren: R3.5 (Zentroiden+Instr), R3.6 (DM+Instr), G1, Endpunkt **G2** (DM+Zentroiden+Instr)
 4. **R4.1** Loadtest-Matrix auf dem Sieger-Setup
-5. Rest nach Bedarf.
+5. **R7.0** Instruktions-Features als DM-Ersatz (Embed-Calls statt laya) — direkt gegen G1/R3.0
+6. Rest nach Bedarf.
 
 ---
 
@@ -103,6 +104,29 @@ Signal) — die DM-Rohmatrix wird mitgebaut, Kosten einmalig je Instruktion.
 
 | ~~R3.3~~ | beide = 0 | — | **ENTFÄLLT** = R3.0 |
 | R3.4 | DM-Sparschaltung: nur `information requirement` + `intent` | 2 statt 4 Requests im gebündelten Call | **behalten** — Latenz-/Kostenarm NACH dem Faktor-Design, auf dem Sieger-Setup |
+
+## R7 — Instruktions-Features als DM-Ersatz
+
+Ziel: laya durch billige Embed-Calls ersetzen. Statt eines DM-Generierungs-Calls
+je Aspekt wird die Query **mit** einer Aspekt-Instruktion embedded und gegen das
+fixe, uninstruierte Kandidaten-Embedding gerechnet (Cos). Der Cos fährt
+Bonus/Penalty-Bänder über `INSTRUCTION_MATCH_THRESHOLD` ± `INSTRUCTION_MATCH_MARGIN`
+(dazwischen neutral) — gleiche Semantik wie Intent/Zentroiden. Die
+Instruktions-Texte wohnen in `content_config.yaml` (`embedding_aspect_instructions`,
+Schlüssel wie `decision_model_prompts`); die Gewichte (`INSTRUCTION_ASPECT_WEIGHTS`)
+sind eine **eigene** Reranker-Gruppe, nicht die DM-Slots. Der Retrieval-Layer
+(Chroma, R1.1s-Einzelinstruktion) bleibt getrennt.
+
+| ID | Setup | Status |
+|----|-------|--------|
+| R7.0 | 4 Aspekt-Instruktionen (EN-Start, abgeleitet aus den EN-DM-Prompts) + Instruktions-Gruppe tunen (`tuning_config.yaml`: `instruction: true`) → direkt gegen **G1** (laya) und **R3.0** vergleichen — der eigentliche „brauchen wir laya?"-Test | bereit, nach R3.0 |
+| R7.1 | Hybride Sieger-Kombi: Instruktions-Features + was Stufe 1 (R3.1/R3.2) gerechtfertigt hat | nach R7.0 |
+
+Hinweise: Ein Instruktions-Textwechsel ist ein Hard Signal → Eval-Cache-Rebuild
+je Wortlaut (DE-Variante nur als Folgelauf, falls EN Signal zeigt). Die
+Kandidaten-Embeddings sind instruktionsunabhängig — kein DB-/Centroid-Rebuild.
+Die Roh-Cosines liegen im Cache (Schema 4); Threshold-/Gewichts-Änderungen
+werden analytisch nachgerechnet.
 
 ## R4 — Cascade/Loadtest
 

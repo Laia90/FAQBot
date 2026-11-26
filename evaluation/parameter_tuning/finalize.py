@@ -12,6 +12,7 @@ from .search import (
     CENTROID_WEIGHT_RANGE,
     DM_RANGE,
     FLOAT_RANGES,
+    INSTRUCTION_WEIGHT_RANGE,
     complete_params,
     scores_kwargs,
 )
@@ -36,9 +37,14 @@ def finalize(cases: list[CaseCache], matrices: FeatureMatrices,
              config: TuningConfig, base: dict) -> dict:
     """Build the full recommendation report from the best trial."""
     best = study.best_trial
-    p = complete_params(best.params, prompt_names, matrices.facet_names, config, base)
+    p = complete_params(best.params, prompt_names, matrices.facet_names,
+                        config, base, matrices.aspect_names)
 
-    scores = matrices.scores(**scores_kwargs(p, prompt_names, matrices.facet_names))
+    scores = matrices.scores(
+        **scores_kwargs(p, prompt_names, matrices.facet_names, matrices.aspect_names),
+        instruction_threshold=base["instruction_threshold"],
+        instruction_margin=base["instruction_margin"],
+    )
     top, gap, predicted = rank_cases(cases, scores)
     correct = np.array([pred == c.expected if c.expected else False
                         for pred, c in zip(predicted, cases)])
@@ -110,6 +116,13 @@ def finalize(cases: list[CaseCache], matrices: FeatureMatrices,
     if config.keyword and p["keyword_normalization"] in (NORMALIZATION_CANDIDATES[0], NORMALIZATION_CANDIDATES[-1]):
         warnings.append(f"keyword_normalization={p['keyword_normalization']} "
                         f"at edge of candidate list")
+    if config.instruction:
+        for i, aspect in enumerate(matrices.aspect_names):
+            v = p[f"instr_{i}"]
+            if abs(v - INSTRUCTION_WEIGHT_RANGE[0]) < BOUNDARY_EPS or abs(v - INSTRUCTION_WEIGHT_RANGE[1]) < BOUNDARY_EPS:
+                warnings.append(
+                    f"instruction weight '{aspect}'={v} at range boundary {INSTRUCTION_WEIGHT_RANGE}"
+                )
 
     return {
         "generated_at": datetime.now().isoformat(),
@@ -118,7 +131,8 @@ def finalize(cases: list[CaseCache], matrices: FeatureMatrices,
         "best_f05": land.best_f05,
         "counts_at_optimum": rec_counts,
         "tuned_groups": {name: getattr(config, name) for name in
-                         ("intent", "keyword", "decision_model", "centroid")},
+                         ("intent", "keyword", "decision_model", "centroid",
+                          "instruction")},
         "robustness": {
             "assumed_top_jitter": TOP_JITTER,
             "assumed_margin_jitter": MARGIN_JITTER,
@@ -140,6 +154,9 @@ def finalize(cases: list[CaseCache], matrices: FeatureMatrices,
             "CENTROID_FACET_WEIGHTS": [p[f"centroid_w_{i}"] for i in range(len(matrices.facet_names))],
             "CENTROID_MATCH_BONUS": p["centroid_bonus"],
             "CENTROID_MATCH_PENALTY": p["centroid_penalty"],
+            "INSTRUCTION_ASPECT_WEIGHTS": [p[f"instr_{i}"] for i in range(len(matrices.aspect_names))],
+            "INSTRUCTION_MATCH_BONUS": p.get("instruction_bonus", base["instruction_bonus"]),
+            "INSTRUCTION_MATCH_PENALTY": p.get("instruction_penalty", base["instruction_penalty"]),
             "RAG_MIN_SCORE": rec_min_score,
             "RAG_MIN_SCORE_GAP": rec_min_gap,
         },

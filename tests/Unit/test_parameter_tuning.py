@@ -94,6 +94,11 @@ BASE = {
     "centroid_facet_weights": [1.0, 1.0],
     "centroid_bonus": 0.15,
     "centroid_penalty": 0.10,
+    "instruction_weights": [],
+    "instruction_threshold": 0.55,
+    "instruction_margin": 0.02,
+    "instruction_bonus": 0.15,
+    "instruction_penalty": 0.10,
 }
 
 

@@ -11,10 +11,11 @@ from app.config.content_settings import content_config
 from app.config.settings import get_settings
 from app.quality.ranking.decision_model_feature import DecisionModelFeature
 from app.quality.ranking.dm_single_feature import DMSingleFeature
+from app.quality.ranking.instruction_feature import build_instruction_features
 from app.quality.ranking.intent_feature import IntentFeature
 from app.quality.ranking.keyword_feature import KeywordFeature
 from app.dependencies.centroids import get_centroid_features
-from app.dependencies.providers import decision_provider
+from app.dependencies.providers import decision_provider, embedding_provider
 
 
 def build_rerank_features(
@@ -30,6 +31,9 @@ def build_rerank_features(
     hinein; 0-Gewicht-DM-Prompts liefern live neutrale 0.0 im Breakdown —
     echte Raw-Scores für das volle Prompt-Set baut der Eval-Cache
     (eval_lib.build_cache primt alle Prompts unabhängig von den Gewichten).
+    Dasselbe Muster gilt für die Instruktions-Features (R7): im Eval-Pfad
+    werden sie gewichtsunabhängig geprimt (Reranker, eval=True), im Live-
+    Betrieb nur mit Gewicht != 0.
     """
     settings = get_settings()
 
@@ -45,6 +49,15 @@ def build_rerank_features(
             normalization=settings.KEYWORD_MATCH_NORMALIZATION,
         ),
         *get_centroid_features(),
+        *build_instruction_features(
+            embedding_provider=embedding_provider,
+            aspects=content_config.embedding_aspect_instructions,
+            weights=settings.INSTRUCTION_ASPECT_WEIGHTS,
+            threshold=settings.INSTRUCTION_MATCH_THRESHOLD,
+            margin=settings.INSTRUCTION_MATCH_MARGIN,
+            bonus=settings.INSTRUCTION_MATCH_BONUS,
+            penalty=settings.INSTRUCTION_MATCH_PENALTY,
+        ),
     ]
 
     if not include_decision_model:

@@ -18,11 +18,19 @@ class FeatureMatrices:
     dm: np.ndarray                 # (C, K, P)
     # Facet name -> padded match (+1/-1/0) states, order as in content_config.
     centroid: dict[str, np.ndarray] = field(default_factory=dict)
+    # Aspect name -> padded raw cosine values (R7, instruiertes Query-Embedding
+    # vs. Kandidaten-Frage), order as in content_config.
+    instruction: dict[str, np.ndarray] = field(default_factory=dict)
 
     @property
     def facet_names(self) -> list[str]:
         """Facet order of the cached centroid matrices."""
         return list(self.centroid)
+
+    @property
+    def aspect_names(self) -> list[str]:
+        """Aspect order of the cached instruction cosines."""
+        return list(self.instruction)
 
     def scores(
         self,
@@ -35,8 +43,19 @@ class FeatureMatrices:
         centroid_facet_weights: list[float] | None = None,
         centroid_bonus: float = 0.0,
         centroid_penalty: float = 0.0,
+        instruction_weights: list[float] | None = None,
+        instruction_bonus: float = 0.0,
+        instruction_penalty: float = 0.0,
+        instruction_threshold: float = 0.55,
+        instruction_margin: float = 0.02,
     ) -> np.ndarray:
-        """Weighted-sum scores; bonus adds, positive penalty subtracts."""
+        """Weighted-sum scores; bonus adds, positive penalty subtracts.
+
+        Die Instruktions-Beiträge werden hier analytisch aus den gecachten
+        Roh-Cos-Werten abgeleitet (Schwellwert ± Margin → Bonus/neutral/
+        Penalty) — identische Formel wie ``eval_lib.case_reranked_scores``;
+        Änderungen immer an beiden Stellen spiegeln.
+        """
         total = (
             self.base
             + intent_weight * (bonus * self.intent_bonus - penalty * self.intent_penalty)
@@ -54,6 +73,18 @@ class FeatureMatrices:
                 mismatch = np.clip(-state, 0.0, 1.0)
                 total = total + weight * (
                     centroid_bonus * match - centroid_penalty * mismatch
+                )
+        if instruction_weights and self.instruction:
+            if len(instruction_weights) != len(self.instruction):
+                raise ValueError(
+                    "instruction_weights must provide one weight per cached "
+                    f"aspect {self.aspect_names}; got {len(instruction_weights)}."
+                )
+            for (aspect, cos), weight in zip(self.instruction.items(), instruction_weights):
+                match = (cos >= instruction_threshold + instruction_margin).astype(float)
+                mismatch = (cos <= instruction_threshold - instruction_margin).astype(float)
+                total = total + weight * (
+                    instruction_bonus * match - instruction_penalty * mismatch
                 )
         return total
 
@@ -84,9 +115,16 @@ def build_matrices(cases: list[CaseCache]) -> FeatureMatrices:
         facet: np.stack([pad(case.centroid.get(facet, np.empty(0)), 0.0) for case in cases])
         for facet in facet_names
     }
+    # Aspekt-Reihenfolge ebenso (R7): Roh-Cos-Werte, Kandidaten ohne Messung 0.
+    aspect_names = list(cases[0].instruction)
+    instruction = {
+        aspect: np.stack([pad(case.instruction.get(aspect, np.empty(0)), 0.0) for case in cases])
+        for aspect in aspect_names
+    }
 
     m = FeatureMatrices(base=base, intent_bonus=bonus, intent_penalty=penalty,
-                        keyword=keyword, dm=dm, centroid=centroid)
+                        keyword=keyword, dm=dm, centroid=centroid,
+                        instruction=instruction)
     assert m.dm.shape == (n, kmax, n_prompts)
     return m
 

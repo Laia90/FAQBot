@@ -65,6 +65,18 @@ class Settings(BaseSettings):
     DECISION_MODEL_WEIGHT: float = 0.3
     DECISION_MODEL_WEIGHTS: list[float] = [0.3]
 
+    # Instruktions-Features (R7, DM-Ersatz): eine Task-Instruktion pro Aspekt
+    # (embedding_aspect_instructions in content_config.yaml, gleiche Schlüssel
+    # wie decision_model_prompts). Score = Cos-Ähnlichkeit zwischen instruiertem
+    # Frage-Embedding und Kandidaten-Frage-Embedding; Schwellwert ± Margin
+    # entscheidet Bonus / neutral / Penalty (Semantik wie Intent/Zentroid).
+    # Eigene Gewichtsgruppe parallel zum DM — leere Liste = Feature aus.
+    INSTRUCTION_ASPECT_WEIGHTS: list[float] = []
+    INSTRUCTION_MATCH_THRESHOLD: float = 0.55
+    INSTRUCTION_MATCH_MARGIN: float = 0.02
+    INSTRUCTION_MATCH_BONUS: float = 0.15
+    INSTRUCTION_MATCH_PENALTY: float = 0.10
+
     ENABLE_PROFILER: bool = True
     PROFILER_SAMPLE_RATE: float = 0.1
     PROFILER_OUTPUT_PATH: str = "../eval/output/Loadtest/load-profiler.html"

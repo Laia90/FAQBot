@@ -40,6 +40,11 @@ Die Laufzeitkonfiguration kommt aus Umgebungsvariablen und der `.env`-Datei. Das
 | `KEYWORD_MATCH_NORMALIZATION` | Normalisierung für Keyword-Treffer | `5.0` |
 | `DECISION_MODEL` | Ollama-Decision-Modell | `laya` |
 | `DECISION_MODEL_WEIGHTS` | Ein Gewicht je `decision_model_prompts`-Eintrag | `[0.3]` im Code-Default |
+| `INSTRUCTION_ASPECT_WEIGHTS` | Ein Gewicht je Eintrag in `embedding_aspect_instructions`; leere Liste oder `0`-Gewichte = Instruktions-Features aus | `[]` |
+| `INSTRUCTION_MATCH_THRESHOLD` | Cos-Schwelle des Instruktions-Matches | `0.55` |
+| `INSTRUCTION_MATCH_MARGIN` | Neutralzone um die Schwelle | `0.02` |
+| `INSTRUCTION_MATCH_BONUS` | Bonus bei Match (Cos ≥ Schwelle + Margin) | `0.15` |
+| `INSTRUCTION_MATCH_PENALTY` | Malus bei Mismatch (Cos ≤ Schwelle − Margin) | `0.10` |
 | `ENABLE_PROFILER` | Profiler aktivieren | `true` im Code-Default |
 | `PROFILER_SAMPLE_RATE` | Anteil der profilierten Requests | `0.1` |
 | `PROFILER_OUTPUT_PATH` | Zieldatei für Profiler-Ausgabe | `./load-profiler.html` |
@@ -62,6 +67,10 @@ DECISION_MODEL_WEIGHTS=[0.3,0.3,0.3,0.3]
 
 Bei abweichender Anzahl bricht die Abhängigkeitskonfiguration mit einem `ValueError` ab. Beim Hinzufügen, Entfernen oder Umsortieren eines Decision-Prompts deshalb auch `.env` und die Deployment-Vorlage `.env.example` anpassen und die Reranker-Tests ausführen.
 
+### Instruktions-Features (DM-Ersatz, R7)
+
+`embedding_aspect_instructions` (benannte Aspekte wie `decision_model_prompts`) aktiviert je Aspekt ein Reranker-Feature ohne Decision-Model: Die Query wird **mit** der Aspekt-Instruktion embedded, die Kandidaten-Fragen tragen ihr festes, uninstruiertes Embedding. Aus der Cos-Ähnlichkeit der beiden entsteht ein Bonus/Penalty-Score über `INSTRUCTION_MATCH_THRESHOLD` ± `INSTRUCTION_MATCH_MARGIN` (dazwischen neutral). Ein leeres/fehlendes Aspekt-Dictionary = Feature aus. `INSTRUCTION_ASPECT_WEIGHTS` ist positional wie `DECISION_MODEL_WEIGHTS`. Ein Instruktions-Textwechsel ist ein Hard Signal → Eval-Cache-Rebuild; die Kandidaten-Embeddings sind instruktionsunabhängig (kein DB-Rebuild).
+
 ### Zentroid-Facetten
 
 `centroid_facets` (Reihenfolge in der YAML = Reihenfolge der Gewichte in `CENTROID_FACET_WEIGHTS`, Gewicht `0` = Feature inaktiv) klassifiziert die Nutzer-Query pro Facette über Zentroiden. Die Zentroiden werden beim DB-Update automatisch aus den Frage-Embeddings der Wissensbasis neu berechnet (`CENTROID_FILE_NAME` unter `DB_PATH`). Je Facette:
@@ -83,6 +92,7 @@ Die derzeit von der App verwendeten Schlüssel sind:
 | `decision_model_prompts` | Benannte Decision-Aufgaben; Reihenfolge bestimmt die Gewichtszuteilung |
 | `centroid_facets` | Query-seitige Facetten-Klassifikation über Zentroiden; Reihenfolge bestimmt die `CENTROID_FACET_WEIGHTS`-Zuteilung |
 | `embedding_query_instruction` | Task-Instruktion für die Frage-Embeddings (Qwen3, asymmetrisches Retrieval). Leer = aus; DE/EN-Vorschläge stehen als Kommentar in der Datei. Die ENV `EMBEDDING_QUERY_INSTRUCTION` überschreibt (`off` erzwingt "aus") |
+| `embedding_aspect_instructions` | Benannte Aspekt-Instruktionen für die Instruktions-Features (R7, DM-Ersatz); Reihenfolge bestimmt die `INSTRUCTION_ASPECT_WEIGHTS`-Zuteilung. Leer/fehlend = aus |
 
 Fallbacks und Texte, die im Chat erscheinen, sollten auf Deutsch formuliert sein. Decision-Prompts sind Anweisungen an das Modell und sollten sprachlich zu den Nutzerfragen passen.
 

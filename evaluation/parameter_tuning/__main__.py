@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import os
 import random
 from datetime import datetime
 from pathlib import Path
@@ -48,7 +49,7 @@ def _seed_migration_if_empty(base: dict, prompt_names: list[str],
     inputs_hash = cache_inputs_hash()
     seed_f05, seed_min_score, seed_min_gap = evaluate_params(
         cases, matrices, prompt_names, tune_config, base,
-        incumbent_params(base, prompt_names, tune_config))
+        incumbent_params(base, prompt_names, tune_config, matrices.aspect_names))
     run_id = run_db.start_run(
         "tuning", inputs_hash=inputs_hash, notes="seed migration: env incumbent")
     run_db.record_tuning_run(
@@ -68,6 +69,9 @@ def _seed_migration_if_empty(base: dict, prompt_names: list[str],
             "CENTROID_FACET_WEIGHTS": list(base["centroid_facet_weights"]),
             "CENTROID_MATCH_BONUS": base["centroid_bonus"],
             "CENTROID_MATCH_PENALTY": base["centroid_penalty"],
+            "INSTRUCTION_ASPECT_WEIGHTS": list(base["instruction_weights"]),
+            "INSTRUCTION_MATCH_BONUS": base["instruction_bonus"],
+            "INSTRUCTION_MATCH_PENALTY": base["instruction_penalty"],
             "RAG_MIN_SCORE": seed_min_score,
             "RAG_MIN_SCORE_GAP": seed_min_gap,
         },
@@ -174,12 +178,18 @@ def main() -> None:
     if groups == default_groups:
         study_name = inputs_hash or f"tuning_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     else:
-        sig = "_".join(f"{k[0].upper()}{'1' if v else '0'}"
+        # Buchstaben-Kürzel: intent I, keyword K, decision_model D, centroid C,
+        # instruction N (iNstruction — I ist belegt). Nur für nicht-Default-
+        # Signaturen; bestehende Study-Namen bleiben unverändert.
+        abbrev = {"intent": "I", "keyword": "K", "decision_model": "D",
+                  "centroid": "C", "instruction": "N"}
+        sig = "_".join(f"{abbrev[k]}{'1' if v else '0'}"
                        for k, v in groups.items())
         study_name = f"{inputs_hash or 'tuning'}_{sig}"
     study_db = args.study_db or f"sqlite:///{run_db.RUNS_DB.as_posix()}"
     run_id = run_db.start_run(
-        "tuning", inputs_hash=inputs_hash, seed=run_seed, notes=study_db)
+        "tuning", inputs_hash=inputs_hash, seed=run_seed, notes=study_db,
+        description=os.environ.get("EVAL_DESCRIPTION") or None)
     _seed_migration_if_empty(base, prompt_names, matrices, tune_config, cases,
                              groups)
 
@@ -189,7 +199,8 @@ def main() -> None:
     db_incumbent = (run_db.best_incumbent(inputs_hash, groups=groups)
                     if inputs_hash else None)
     if db_incumbent and db_incumbent.get("trial_params"):
-        active_names = set(incumbent_params(base, prompt_names, tune_config))
+        active_names = set(incumbent_params(base, prompt_names, tune_config,
+                                            matrices.aspect_names))
         extra = {k: v for k, v in db_incumbent["trial_params"].items()
                  if k in active_names}
         if extra:

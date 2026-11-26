@@ -56,7 +56,7 @@ GOLDEN_CSV = REPO_DIR / "eval" / "data" / "golden_dataset.csv"
 # mit denselben Fragen ansteht. Er liegt bewusst NICHT unter "Tuning".
 DEFAULT_CACHE_PATH = REPO_DIR / "eval" / "output" / "cache" / "golden_case_cache.json"
 
-CACHE_SCHEMA = 3
+CACHE_SCHEMA = 4
 
 NORMALIZATION_CANDIDATES = [2, 4, 6, 8, 10]
 
@@ -73,6 +73,7 @@ HARD_INVALIDATION_KEYS = (
     "centroid_dm_fallback",
     "content_config_digest",
     "centroid_store_stamp",
+    "aspect_instructions",
 )
 
 
@@ -145,6 +146,10 @@ class CaseCache:
     # mismatch, 0 neutral. Weight-independent, but depends on the cascade
     # floor/margin (snapshotted and validated on load) and the centroids.
     centroid: dict[str, np.ndarray] = field(default_factory=dict)
+    # Aspect name -> (K,) rohe Cos-Ähnlichkeit (instruiertes Frage-Embedding
+    # vs. Kandidaten-Frage-Embedding). Gewichtsunabhängig; Threshold/Margin/
+    # Bonus/Penalty werden daraus analytisch nachgerechnet (R7).
+    instruction: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 async def build_cache(rows: list[dict], rag_service: RagService) -> list[CaseCache]:
@@ -184,6 +189,17 @@ async def build_cache(rows: list[dict], rag_service: RagService) -> list[CaseCac
             await dm_feature.prime_cache(question, cands)
 
         centroid = await _record_centroid_states(rag_service, question, cands)
+        # Instruktions-Features (R7): das Reranker-Eval-Prime (eval=True)
+        # hat die instruierten Query-Embeddings und Kandidaten-Embeddings
+        # bereits geladen — hier nur noch die Roh-Cos-Werte ablesen. Auch
+        # bei Gewicht 0: der Reranker primt im Eval-Pfad gewichtsunabhängig.
+        instruction = {
+            feature.aspect: np.array(
+                [feature.similarity(question, cand) for cand in cands],
+                dtype=float,
+            )
+            for feature in rag_service.reranker.instruction_features
+        }
 
         base, bonus, penalty, keyword, dm = [], [], [], {}, []
         for cand in cands:
@@ -248,6 +264,7 @@ async def build_cache(rows: list[dict], rag_service: RagService) -> list[CaseCac
             reranked_scores=np.array(reranked, dtype=float),
             reranked_top_id=top.id.partition(":")[0] if top else None,
             centroid=centroid,
+            instruction=instruction,
         ))
 
     print()  # close the \r progress line
@@ -329,6 +346,9 @@ def save_cache(cases: list[CaseCache], path: Path, sampler_seed: int | None = No
             "reranked_top_id": case.reranked_top_id,
             "centroid": {
                 name: values.tolist() for name, values in case.centroid.items()
+            },
+            "instruction": {
+                aspect: values.tolist() for aspect, values in case.instruction.items()
             },
         }
         for case in cases
@@ -440,6 +460,18 @@ def weights_snapshot() -> dict:
         # mtime-Stempel macht einen solchen Update erkennen — zusätzlich zur
         # Regel "nach jedem DB-Update --refresh-cache".
         "centroid_store_stamp": _centroid_store_stamp(settings),
+        # Instruktions-Features (R7): Wortlaut der Aspekt-Instruktionen ist
+        # Hard Signal (ändert alle instruierten Query-Embeddings und damit die
+        # gecachten Roh-Cos-Werte). Weights/Thresholds sind weiche Signale —
+        # aus den gecachten Roh-Cos-Werten nachrechenbar.
+        "aspect_instructions": [
+            list(pair) for pair in content.embedding_aspect_instructions.items()
+        ],
+        "instruction_weights": list(settings.INSTRUCTION_ASPECT_WEIGHTS),
+        "instruction_threshold": settings.INSTRUCTION_MATCH_THRESHOLD,
+        "instruction_margin": settings.INSTRUCTION_MATCH_MARGIN,
+        "instruction_bonus": settings.INSTRUCTION_MATCH_BONUS,
+        "instruction_penalty": settings.INSTRUCTION_MATCH_PENALTY,
     }
 
 
@@ -563,6 +595,9 @@ def cases_payload_for_writeback(cases: list[CaseCache],
             "centroid": {
                 name: values.tolist() for name, values in case.centroid.items()
             },
+            "instruction": {
+                aspect: values.tolist() for aspect, values in case.instruction.items()
+            },
         }
         for case in cases
     ]
@@ -583,8 +618,15 @@ def _cache_from_payload(
 
     Liefert ``(cases, seed, "")`` bei Erfolg, sonst ``(None, None, Grund)``.
     """
-    if data.get("schema") != CACHE_SCHEMA:
-        return None, None, f"cache has an outdated schema (found: {data.get('schema')})."
+    schema = data.get("schema")
+    if schema == CACHE_SCHEMA - 1 and not current.get("aspect_instructions"):
+        # Schema-3-Caches (vor den Instruktions-Features) bleiben brauchbar,
+        # solange keine Aspekt-Instruktionen deklariert sind — die fehlenden
+        # Roh-Cos-Werte wären dann ohnehin überall leer. Erst die Deklaration
+        # der Sektion erzwingt den Rebuild.
+        pass
+    elif schema != CACHE_SCHEMA:
+        return None, None, f"cache has an outdated schema (found: {schema})."
 
     snapshot = data.get("weights_snapshot")
     if not snapshot:
@@ -658,6 +700,10 @@ def _cache_from_payload(
                 name: np.array(values, dtype=float)
                 for name, values in (raw.get("centroid") or {}).items()
             },
+            instruction={
+                aspect: np.array(values, dtype=float)
+                for aspect, values in (raw.get("instruction") or {}).items()
+            },
         ))
     return cases, data.get("sampler_seed"), ""
 
@@ -688,6 +734,12 @@ def resolve_snapshot_weights(case: CaseCache) -> dict:
         "centroid_facet_weight_by_name": dict(zip(
             snapshot["centroid_facet_names"], snapshot["centroid_facet_weights"],
         )),
+        # Instruktions-Features (R7): Snapshot-Werte als Kalibrier-Referenz.
+        "instruction_weights": list(snapshot.get("instruction_weights") or []),
+        "instruction_threshold": snapshot.get("instruction_threshold", 0.55),
+        "instruction_margin": snapshot.get("instruction_margin", 0.02),
+        "instruction_bonus": snapshot.get("instruction_bonus", 0.15),
+        "instruction_penalty": snapshot.get("instruction_penalty", 0.10),
     }
 
 
@@ -734,6 +786,22 @@ def case_reranked_scores(case: CaseCache, weights: dict) -> np.ndarray:
                 weights["centroid_bonus"] * match
                 - weights["centroid_penalty"] * mismatch
             )
+    if case.instruction:
+        # R7: Roh-Cos über Schwellwert ± Margin → Bonus/neutral/Penalty
+        # (identische Formel in FeatureMatrices.scores — Änderungen immer
+        # an beiden Stellen spiegeln).
+        threshold = float(weights.get("instruction_threshold", 0.55))
+        margin = float(weights.get("instruction_margin", 0.02))
+        instr_weights = weights.get("instruction_weights") or []
+        instr_weights_by_aspect = dict(zip(list(case.instruction), instr_weights))
+        for aspect, cos in case.instruction.items():
+            weight = instr_weights_by_aspect.get(aspect, 0.0)
+            match = (cos >= threshold + margin).astype(float)
+            mismatch = (cos <= threshold - margin).astype(float)
+            scores = scores + weight * (
+                weights.get("instruction_bonus", 0.15) * match
+                - weights.get("instruction_penalty", 0.10) * mismatch
+            )
     return scores
 
 
@@ -755,6 +823,11 @@ def current_weights() -> dict:
         "centroid_facet_weight_by_name": dict(zip(
             list(content.centroid_facets), settings.CENTROID_FACET_WEIGHTS,
         )),
+        "instruction_weights": list(settings.INSTRUCTION_ASPECT_WEIGHTS),
+        "instruction_threshold": settings.INSTRUCTION_MATCH_THRESHOLD,
+        "instruction_margin": settings.INSTRUCTION_MATCH_MARGIN,
+        "instruction_bonus": settings.INSTRUCTION_MATCH_BONUS,
+        "instruction_penalty": settings.INSTRUCTION_MATCH_PENALTY,
     }
 
 

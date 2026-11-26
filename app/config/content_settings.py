@@ -31,6 +31,12 @@ class ContentConfig(BaseModel):
     # Leer = aus. ENV EMBEDDING_QUERY_INSTRUCTION überschreibt; "off" in der
     # ENV erzwingt "aus" auch bei gesetztem YAML-Wert.
     embedding_query_instruction: str = ""
+    # Instruktions-Features (R7, DM-Ersatz): eine Task-Instruktion pro Aspekt.
+    # Schlüssel wie decision_model_prompts (paraphrase, information requirement,
+    # constraints, intent); jedes ist ein eigenes Reranker-Feature, das über
+    # INSTRUCTION_ASPECT_WEIGHTS (gleiche Reihenfolge) ein-/ausgeschaltet wird.
+    # Fehlt die Sektion / leer = Feature aus (kein Verhaltensunterschied).
+    embedding_aspect_instructions: dict[str, str] = {}
     fragetyp_filter: dict[str, re.Pattern] = {}
     fragetyp_fallback: str = "Generell"
     centroid_facets: dict[str, CentroidFacet] = {}

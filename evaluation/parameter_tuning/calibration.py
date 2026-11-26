@@ -50,6 +50,14 @@ def resolve_base_weights(cases: list[CaseCache], prompt_names: list[str]) -> dic
             "centroid_facet_weights": list(snapshot["centroid_facet_weights"]),
             "centroid_bonus": snapshot["centroid_bonus"],
             "centroid_penalty": snapshot["centroid_penalty"],
+            # Schema-3-Snapshots (vor R7) haben die Instruktions-Schlüssel
+            # nicht — Defaults, die nur greifen, solange keine Aspekte
+            # deklariert sind (sonst erzwingt der Hard key ohnehin Rebuild).
+            "instruction_weights": list(snapshot.get("instruction_weights") or []),
+            "instruction_threshold": snapshot.get("instruction_threshold", 0.55),
+            "instruction_margin": snapshot.get("instruction_margin", 0.02),
+            "instruction_bonus": snapshot.get("instruction_bonus", 0.15),
+            "instruction_penalty": snapshot.get("instruction_penalty", 0.10),
         }
     return {
         "intent_weight": settings.INTENT_WEIGHT,
@@ -91,6 +99,13 @@ def resolve_env_weights(prompt_names: list[str]) -> dict:
         "centroid_facet_weights": list(settings.CENTROID_FACET_WEIGHTS),
         "centroid_bonus": settings.CENTROID_MATCH_BONUS,
         "centroid_penalty": settings.CENTROID_MATCH_PENALTY,
+        # Instruktions-Features (R7): Threshold/Margin als soft-Referenz;
+        # Gewichte/Bonus/Penalty werden je nach Gruppe getunet oder gepinnt.
+        "instruction_weights": list(settings.INSTRUCTION_ASPECT_WEIGHTS),
+        "instruction_threshold": settings.INSTRUCTION_MATCH_THRESHOLD,
+        "instruction_margin": settings.INSTRUCTION_MATCH_MARGIN,
+        "instruction_bonus": settings.INSTRUCTION_MATCH_BONUS,
+        "instruction_penalty": settings.INSTRUCTION_MATCH_PENALTY,
     }
 
 
@@ -123,6 +138,11 @@ def calibrate(cases: list[CaseCache], matrices: FeatureMatrices,
         centroid_facet_weights=list(weights["centroid_facet_weights"]),
         centroid_bonus=weights["centroid_bonus"],
         centroid_penalty=weights["centroid_penalty"],
+        instruction_weights=list(weights.get("instruction_weights") or []),
+        instruction_bonus=weights.get("instruction_bonus", 0.15),
+        instruction_penalty=weights.get("instruction_penalty", 0.10),
+        instruction_threshold=weights.get("instruction_threshold", 0.55),
+        instruction_margin=weights.get("instruction_margin", 0.02),
     )
 
     step = max(1, len(cases) // n_samples)

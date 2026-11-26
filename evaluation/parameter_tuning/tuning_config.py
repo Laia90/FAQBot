@@ -36,14 +36,23 @@ class TuningConfig:
     keyword: bool = True
     decision_model: bool = True
     centroid: bool = True
+    # R7 (Instruktions-Features): default aus — die Gruppe hat nur Parameter,
+    # wenn embedding_aspect_instructions deklariert sind; der Default-true
+    # würde sonst jede Study-Signatur ohne Grund ändern.
+    instruction: bool = False
 
     def signature(self) -> dict:
         """Gruppen-Aktivierung als dict (Run-DB-Tag, Finalize-Report).
 
         f05-Werte sind nur innerhalb derselben Konstellation vergleichbar —
         Run-DB-Anker (`best_incumbent`) und Jitter-Spread filtern danach.
+        ``instruction`` wird nur bei True geführt: alte tuning_runs-Zeilen
+        (Schema 2, ohne den Schlüssel) bleiben so JSON-kompatibel und
+        verlieren ihre Anker nicht, solange die Gruppe aus ist.
         """
-        return {f.name: getattr(self, f.name) for f in fields(self)}
+        sig = {f.name: getattr(self, f.name) for f in fields(self)
+               if f.name != "instruction" or getattr(self, f.name)}
+        return sig
 
 
 def load_tuning_config(path: Path) -> TuningConfig:
