@@ -16,6 +16,7 @@ Run with: python -m evaluation.evaluate_rag [--refresh-cache] [--no-cache]
 """
 import argparse
 import asyncio
+import os
 import csv
 from dataclasses import dataclass
 from datetime import datetime
@@ -448,6 +449,9 @@ def _record_quality_run_in_db(case_results, cases, settings, weights) -> None:
                 },
             ),
             collection_name=settings.CHROMA_COLLECTION,
+            # Varianten-Tag des Runners (evaluation/profiles/*.env über
+            # evaluate.py --profile) — Zuordnung KPI ↔ Konfiguration.
+            notes=os.environ.get("EVAL_PROFILE") or None,
         )
         run_db.record_quality_run(
             run_id, counts, f05, precision, weights_used=weights,

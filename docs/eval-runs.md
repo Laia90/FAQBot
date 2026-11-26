@@ -27,10 +27,11 @@ wird. Variante:
 |----|----------|-------------|
 | R1.1s | A/B gegen R3.0-Params | `Given a user question about an internal company FAQ, retrieve the most relevant FAQ entry that answers it` |
 | R1.1s-b | DE-Variante | gleiche Instruktion auf Deutsch (Sprachvergleich wie bei den DM-Prompts) |
-| R1.2s | Instruction + Re-Tuning | Tuning (inkl. Gate-Thresholds) auf der besseren R1.1-Variante |
+| R1.2s | Instruction + Re-Tuning | `--mode tuning --profile R1.1s(‑b)` auf der besseren Variante; empfohlene Werte ins Profil, dann Profile-Eval |
 
-Workflow je Variante: `.env` → `EMBEDDING_QUERY_INSTRUCTION=...` → `evaluate_rag`
-(auto Cache-Rebuild) → `calculate_kpis`. Danach Re-Tuning, wenn vielversprechend.
+Workflow je Variante: `python -m evaluation.evaluate --mode quality --profile <ID>`
+(Eval + KPIs in einem Zug; Profil = Env-Overlay, `.env` bleibt unangetastet,
+runs.notes erhält den Tag). Danach Re-Tuning, wenn vielversprechend.
 Hinweis: der Cache-Rebuild baut trotz DM=0 die DM-Rohmatrix live mit (eval-Pfad
 holt das volle Prompt-Set) — einmaliger Kostenposten je Variante, akzeptabel.
 
@@ -42,9 +43,18 @@ holt das volle Prompt-Set) — einmaliger Kostenposten je Variante, akzeptabel.
 | `CENTROID_FACET_WEIGHTS` | `[0,0]` (Classifier ruht) |
 | `EMBEDDING_QUERY_INSTRUCTION` | leer (aus) |
 
-Ablauf: Tuning (intent/keyword-Gewichte + abgeleitete Gate-Thresholds) →
-Eval → `calculate_kpis`. Ergebnis = f05-Decke **ohne DM/Zentroiden** auf
-Cosine. Zwei Lesarten:
+Ablauf: `python -m evaluation.evaluate --mode tuning --profile R3.0 --trials 5000`
+→ empfohlene `recommended_settings` **in das Profil**
+`evaluation/profiles/R3.0.env` eintragen → Eval:
+`python -m evaluation.evaluate --mode quality --profile R3.0`.
+ERGEBNIS = f05-Decke **ohne DM/Zentroiden** auf Cosine.
+
+Wichtig (optimale Config ist pro Run anders): Die Tuning-GRUPPEN kommen aus
+einer `tuning_config.yaml` — der Runner zieht automatisch
+`evaluation/profiles/<name>.tuning.yaml`, wenn vorhanden (R3.0: nur
+intent+keyword, DM/Zentroiden gepinnt auf die Profil-0en; sonst würde das
+Tuning DM-Gewichte suchen, die im Run gar nicht aktiv sind). Fehlt die Datei,
+wird jede Gruppe optimiert (passend für G1). Zwei Lesarten:
 - R3.0 vs. R2.2-Äquivalent (volle Config auf Cosine): **Wert von laya** —
   wenn die Decke gleich bleibt, ist laya verzichtbar (CPU-Kosten 0).
 - R3.0 ist die Kontroll-Referenz für R1.1s (Instruktionseffekt rein auf
@@ -97,6 +107,6 @@ identisch**; der Wechsel ändert nur die Score-Skala (base: `1−d²` → `cos`)
 ## Konventionen für jeden Run
 
 1. Vorher: `.env`-Snapshot ins Run-Nötizbuch/Messzettel (oder Run-DB-Adapter „settings"-Feld).
-2. `evaluate_rag` → `calculate_kpis` → nur DB-KPI-Snapshots vergleichen (kein eigenes f05).
+2. `python -m evaluation.evaluate --mode quality --profile <id>` → nur DB-KPI-Snapshots vergleichen via `--mode compare [--tag <id>]` (kein eigenes f05).
 3. Keine zwei Qualitäts-Variablen gleichzeitig ändern (außer bewusst als Kombi-Run markiert).
-4. Tuning immer VOR der Eval, getunte Werte übernehmen, Eval bestätigt Kalibrierung (wie 0.9337→0.9337).
+4. **Pro-Variante-Tuning**: Die optimale Config ist pro Run anders — jede Variante kriegt ihr eigenes Tuning unter DEMSELBEN Profil-Overlay wie ihr Eval (`--mode tuning --profile X`), die empfohlenen Settings wandern in die Profil-Datei (nicht nach .env). Faire Vergleiche nur zwischen zwei frisch getunten Varianten. Eval bestätigt die Kalibrierung (wie 0.9337→0.9337).

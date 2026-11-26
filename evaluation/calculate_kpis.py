@@ -6,6 +6,7 @@ point can save the calculated KPIs as JSON.
 """
 
 import csv
+import os
 import json
 import sys
 from collections import defaultdict
@@ -1008,8 +1009,11 @@ def generate_kpi_report(eval_dirs: Path | list[Path], run_id: str | None = None)
     # Run-DB: KPI-Snapshot als Werte archivieren (fehlertolerant).
     if run_db is not None:
         try:
+            _notes = {"files": kpis.get("files_analyzed") or {}}
+            if os.environ.get("EVAL_PROFILE"):
+                _notes["profile"] = os.environ.get("EVAL_PROFILE")
             run_id = run_db.start_run("kpi", notes=json.dumps(
-                kpis.get("files_analyzed") or {}, ensure_ascii=False))
+                _notes, ensure_ascii=False))
             run_db.record_kpi_report(run_id, kpis)
             run_db.finish_run(run_id, "done")
         except Exception as ex:  # pragma: no cover - reine Vorsicht

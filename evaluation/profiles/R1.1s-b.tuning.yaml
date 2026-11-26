@@ -1,0 +1,6 @@
+# R1.1s: wie R3.0 — nur intent + keyword (Instruktion ist kein Tuning-Parameter)
+tune:
+  intent: true
+  keyword: true
+  decision_model: false
+  centroid: false

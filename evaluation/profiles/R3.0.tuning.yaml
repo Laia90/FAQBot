@@ -1,0 +1,6 @@
+# R3.0: nur intent + keyword optimieren; DM/Zentroiden sind im Profil auf 0
+tune:
+  intent: true
+  keyword: true
+  decision_model: false
+  centroid: false
