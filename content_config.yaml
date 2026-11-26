@@ -27,11 +27,14 @@ fragetyp_fallback: 'Generell'
 # (CENTROID_CONFIDENCE_FLOOR / _MARGIN in der ENV), klassifiziert optional
 # ein einzelner Decision-Model-Call die Query in die Labels der Facette.
 # metadata_key benennt das FAQ-Feld (und Metadata-Schlüssel) der Kandidaten.
+# HINWEIS: Facetten-Namen fließen in centroids.json ein — eine Umbenennung
+# erfordert einen DB-Update (Zentroid-Rebuild) und ist ein Hard Signal
+# (content_config-Digest) → Eval-Cache-Rebuild.
 centroid_facets:
-  paraphrase:
+  fragetyp:
     metadata_key: question_type
     fallback: 'Generell'
-    dm_prompt: 'Welche Frage ist eine inhaltlich gleichwertige Umschreibung der Nutzer-Frage?'
+    dm_prompt: 'Welche Frage hat denselben Fragetyp wie die Nutzer-Frage?'
   thema:
     metadata_key: subjects
     multi_label: true
@@ -67,6 +70,25 @@ centroid_facets:
 # EN-Variante: 'Given a user question about an internal company FAQ, retrieve
 #   the most relevant FAQ entry that answers it'
 embedding_query_instruction: ''
+
+# Aspekt-Instruktionen für die Instruktions-Features des Rerankers (R7,
+# DM-Ersatz): je Aspekt eine Task-Instruktion für das QUERY-Embedding; die
+# Kandidaten-Fragen tragen ihr festes, uninstruiertes Embedding. Aus der
+# Cos-Ähnlichkeit entsteht ein Bonus/Penalty-Score (Schwellwert-Bänder in der
+# ENV: INSTRUCTION_MATCH_THRESHOLD/_MARGIN/_BONUS/_PENALTY); die Gewichte
+# stehen positional in INSTRUCTION_ASPECT_WEIGHTS (Reihenfolge wie hier).
+# Ziel des Experiments: die DM-Generierungs-Calls durch Embed-Calls ersetzen.
+# Ein Instruktions-Textwechsel ist ein Hard Signal → Eval-Cache-Rebuild
+# (kein DB-Rebuild — KB-Embeddings bleiben uninstruiert).
+# Solange dieser Schlüssel fehlt (oder leer bleibt), sind die Features AUS.
+#
+# EN-Startpunkte (abgeleitet aus den EN-DM-Prompts, für R7.0):
+#
+# embedding_aspect_instructions:
+#   paraphrase: 'Which question is a structurally valid paraphrase of the user query?'
+#   information requirement: 'Which question shares the identical information requirement as the user query?'
+#   constraints: 'Which question shares the identical constraints as the user query?'
+#   intent: 'Which question shares the identical intent as the user query?'
 
 decision_model_prompt: 'Welche Kandidaten-Frage ist eine inhaltlich gleichwertige Umschreibung, die denselben Informationsbedarf, dieselben Randbedingungen und dieselbe Absicht wie die Nutzer-Frage hat?'
 alt: 'Welche dieser Fragen hat dieselbe Bedeutung wie die Nutzer-Frage?'
