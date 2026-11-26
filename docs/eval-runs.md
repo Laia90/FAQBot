@@ -1,0 +1,102 @@
+# Eval-Runs — geplante & sinnvolle Läufe
+
+Stand: 2026-11-26 · Basis: qwen3-embedding (normalisiert), laya als DM,
+Collection `test6-cosine`, DE-Prompts.
+
+## TL;DR Priorisierung (revidiert: laya-Wert zuerst hinterfragen)
+
+1. **R3.0** Stripped-Baseline: ohne DM + ohne Zentroiden + ohne Instruktion → **Tuning → Eval** (neue Referenz, alte getunten Params passen nicht zur Feature-Konstellation)
+2. **R1.1s** Query-Instruktion A/B **auf der Stripped-Baseline** (eval mit R3.0-Params; nur wenn Signal → R1.2s Re-Tuning)
+3. **R2.x/G** DM-Layering: auf dem R1-Sieger-Setup volle DM-Konfiguration tunen → direkter „mit DM vs. ohne DM"-Vergleich
+4. **R4.1** Loadtest-Matrix (nur produktionsrelevant)
+5. Rest nach Bedarf.
+
+---
+
+## R1 — Embedding-Instruction (Qwen3, asymmetrisches Retrieval)
+
+Query-seitige Instruktion (KB-Embeddings unverändert → **kein DB-/Centroid-
+Rebuild**; Änderung ist Hard Signal → Eval-Cache-Rebuild; Chroma-Ranking ändert
+sich, Gate-/Tuning-Werte müssen mitkalibriert werden).
+
+**A/B jetzt auf der Stripped-Baseline (R3.0):** DM=0 + Zentroiden=0, damit der
+Instruktionseffekt nicht von (teuren, fragilen) DM-Scores verwaschen
+wird. Variante:
+
+| ID | Variante | Instruction |
+|----|----------|-------------|
+| R1.1s | A/B gegen R3.0-Params | `Given a user question about an internal company FAQ, retrieve the most relevant FAQ entry that answers it` |
+| R1.1s-b | DE-Variante | gleiche Instruktion auf Deutsch (Sprachvergleich wie bei den DM-Prompts) |
+| R1.2s | Instruction + Re-Tuning | Tuning (inkl. Gate-Thresholds) auf der besseren R1.1-Variante |
+
+Workflow je Variante: `.env` → `EMBEDDING_QUERY_INSTRUCTION=...` → `evaluate_rag`
+(auto Cache-Rebuild) → `calculate_kpis`. Danach Re-Tuning, wenn vielversprechend.
+Hinweis: der Cache-Rebuild baut trotz DM=0 die DM-Rohmatrix live mit (eval-Pfad
+holt das volle Prompt-Set) — einmaliger Kostenposten je Variante, akzeptabel.
+
+## R3.0 — Stripped-Baseline (NEU, VOR R1.1s)
+
+| Setting | Wert |
+|---------|------|
+| `DECISION_MODEL_WEIGHTS` | `[0,0,0,0]` (kein DM-Call im Live-/Eval-Path-Scoring) |
+| `CENTROID_FACET_WEIGHTS` | `[0,0]` (Classifier ruht) |
+| `EMBEDDING_QUERY_INSTRUCTION` | leer (aus) |
+
+Ablauf: Tuning (intent/keyword-Gewichte + abgeleitete Gate-Thresholds) →
+Eval → `calculate_kpis`. Ergebnis = f05-Decke **ohne DM/Zentroiden** auf
+Cosine. Zwei Lesarten:
+- R3.0 vs. R2.2-Äquivalent (volle Config auf Cosine): **Wert von laya** —
+  wenn die Decke gleich bleibt, ist laya verzichtbar (CPU-Kosten 0).
+- R3.0 ist die Kontroll-Referenz für R1.1s (Instruktionseffekt rein auf
+  Embedding + Chroma-Cosine + Intent/Keyword).
+
+## R2 — Cosine-Umstellung (Collection `test6-cosine`)
+
+Hintergrund: qwen3-Embeddings sind L2-normiert → L2² = 2(1−cos) → **Ranking
+identisch**; der Wechsel ändert nur die Score-Skala (base: `1−d²` → `cos`).
+
+| ID | Run | Status |
+|----|-----|--------|
+| ~~R2.1~~ | Illusionstest mit L2-Params | **GESTRICHEN** (2026-11-26): Ergebnis bekannt (Fallbacks durch falsche Skala); Ranking-Identität stattdessen gratis prüfen — `chroma_top_5` des L2-Runs (13:22) vs. des ersten Cosine-Cache-Builds vergleichen, müssen bitgleich sein. |
+| R2.2 → **G1** | Volle DM+Zentroiden-Config auf Cosine frisch getunen → Eval | aufgenommen in **DM-Layering (Schritt 3)** — kein separater Block mehr |
+| R2.3 → **R4.1** | Loadtest | in die Loadtest-Matrix integriert; erst auf finaler Sieger-Config aussagekräftig |
+
+## R3 — Ablationen (nur falls G1 > R3.0)
+
+| ID | Setup | ENV | Status |
+|----|-------|-----|--------|
+| R3.0 | **Stripped-Baseline** (ohne DM, ohne Zentroiden, ohne Instruktion) | siehe oben | **Aktiv — Schritt 1, Tuning → Eval** |
+| R3.1 | nur Zentroiden | `DECISION_MODEL_WEIGHTS=[0,0,0,0]`, Zentroiden aktiv | **bedingt** — nur wenn G1 > R3.0; trennt, ob DM oder Zentroiden den Gewinn tragen |
+| R3.2 | nur DM | `CENTROID_FACET_WEIGHTS=[0,0]` | **bedingt** — wie R3.1 |
+| ~~R3.3~~ | beide = 0 | — | **ENTFÄLLT** = R3.0 |
+| R3.4 | DM-Sparschaltung: nur `information requirement` + `intent` | 2 statt 4 Requests im gebündelten Call | **behalten** — Latenz-/Kostenarm nach dem Layering |
+
+## R4 — Cascade/Loadtest
+
+| ID | Setup | Status |
+|----|-------|--------|
+| R4.1 | Loadtest-Matrix: nur DM / nur Zentroiden / beide — **auf finaler Sieger-Config** (Instruktion × DM-Modus), 30 min je wie gehabt | behalten, Priorität 4 |
+| R4.2 | `CENTROID_DM_FALLBACK=True` + Re-Eval | **bedingt** — nur wenn Zentroiden im Sieger-Setup aktiv; VORBEDINGUNG: `fragetyp`-Fix committen (Landet im nächsten Cache-Rebuild) |
+| R4.3 | Jitter: finale Config mit anderem Sampler-Seed wiederholen → Streuung von best_f05 | behalten; Referenz = finale Config |
+
+## R5 — Gate-Kalibrierung & Health-Check
+
+| ID | Run | Status |
+|----|-----|--------|
+| ~~R5.1~~ | Gate-Threshold-Kalibrierung | **GETILGT als separater Run** — Thresholds werden je Konfiguration vom Tuning-Finalize abgeleitet; was bleibt: ein finaler Tuning→Eval-Zyklus auf der Sieger-Kombi (Instruktion × Features) als Abschlussbestätigung |
+| R5.2 | Health-Check-Realtest: Quelldatei mutieren (deterministischer Tippfehler + eine geänderte Antwort) → Fingerprint-Differenz + Bericht prüfen | gültig, modellunabhängig |
+| R5.3 | Live-Fingerprint-Abgleich: Health-Check-Signatur vs. `latest_collection_fingerprint` in runs.db | gültig |
+
+## R6 — Kleinigkeiten / Rückstand
+
+- [ ] Frage-Mehrdeutigkeiten-Set erweitern? (großzügige Grenzfälle statt 138)
+- [ ] `wrong`-Verdict-Pseudoklassen im KPI-Report splitten (aktuell 0)
+- [x] ~~EN-DM-Prompts-Lauf~~ — **zurückgestellt/entwertet**: unter der neuen Fragestellung (hilft laya überhaupt?) erst nach dem Layering sinnvoll; ggf. rein dokumentarisch
+- [ ] `fragetyp`-Fix + Cosine/Instruktion-Code committen (vor R4.2; landet sowieso im nächsten Cache-Rebuild)
+
+## Konventionen für jeden Run
+
+1. Vorher: `.env`-Snapshot ins Run-Nötizbuch/Messzettel (oder Run-DB-Adapter „settings"-Feld).
+2. `evaluate_rag` → `calculate_kpis` → nur DB-KPI-Snapshots vergleichen (kein eigenes f05).
+3. Keine zwei Qualitäts-Variablen gleichzeitig ändern (außer bewusst als Kombi-Run markiert).
+4. Tuning immer VOR der Eval, getunte Werte übernehmen, Eval bestätigt Kalibrierung (wie 0.9337→0.9337).
