@@ -28,7 +28,12 @@ class TempChromaStore(VectorStore):  # Implements the VectorStore interface.
         Path(self.temp_path).mkdir(parents=True, exist_ok=True)
 
         self.client = PersistentClient(path=self.temp_path)
-        self.collection = self.client.get_or_create_collection(name="qa-temporary")
+        self.collection = self.client.get_or_create_collection(
+            name="qa-temporary",
+            # Wie ChromaVectorStore: Cosine statt L2-Default (Score-Skala
+            # = Cos, damit Temp-Läufe mit dem Live-Store vergleichbar sind).
+            metadata={"hnsw:space": "cosine"},
+        )
 
         logger.info("Initialized temporary ChromaDB at %s", self.temp_path)
 

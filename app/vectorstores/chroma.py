@@ -27,6 +27,9 @@ class ChromaVectorStore(VectorStore):
 
         self.collection = self.client.get_or_create_collection(
             name=settings.CHROMA_COLLECTION,
+            # Cosine statt L2-Default: monoton interpretierbare Scores
+            # (score = 1 - distance = cos), unabhängig von der Vektor-Norm.
+            metadata={"hnsw:space": "cosine"},
         )
 
     async def add(
@@ -171,9 +174,18 @@ class ChromaVectorStore(VectorStore):
 
         Bestehende Collection-Metadaten bleiben erhalten (Merge, nicht
         Replace) — z. B. der ``faq_source_fingerprint``-Stand beim Import.
+        ``hnsw:*``-Schlüssel (z. B. der Distance-Space) werden ausgefiltert:
+        Chroma erlaubt diese nur beim Anlegen, nicht im ``modify``.
         """
         try:
-            merged = {**(self.collection.metadata or {}), **metadata}
+            merged = {
+                key: value
+                for key, value in {
+                    **(self.collection.metadata or {}),
+                    **metadata,
+                }.items()
+                if not key.startswith("hnsw:")
+            }
             self.collection.modify(metadata=merged)
             return True
         except Exception as ex:
