@@ -261,22 +261,21 @@ async def _record_centroid_states(rag_service, question: str, cands) -> dict[str
     states are independent of the current CENTROID_FACET_WEIGHTS (0-Gewicht-
     Facetten werden vom Reranker schließlich nicht mehr geprimt und würden
     neutral bleiben). The states only reflect the cascade's floor/margin —
-    snapshotted and validated on load. Requires CENTROID_MATCH_BONUS/
-    _PENALTY > 0, since the sign of the raw score distinguishes match from
-    mismatch.
+    snapshotted and validated on load.
+
+    The sign of the raw score distinguishes match from mismatch; its
+    MAGNITUDE depends on CENTROID_MATCH_BONUS/_PENALTY, but the sign itself
+    follows only from the label logic (match → bonus, mismatch → −penalty).
+    States are therefore derived via reference features with bonus/penalty
+    = 1.0 — the cache stays weight-independent, auch bei Profil-Armen mit
+    BONUS/PENALTY = 0 (z. B. R3.0 Stripped-Baseline).
     """
     from app.dependencies.centroids import get_centroid_features
+    from app.quality.ranking.centroid_feature import CentroidMatchFeature
 
-    settings = get_settings()
     features = get_centroid_features()
     if not features:
         return {}
-    if settings.CENTROID_MATCH_BONUS <= 0 or settings.CENTROID_MATCH_PENALTY <= 0:
-        raise ValueError(
-            "CENTROID_MATCH_BONUS and CENTROID_MATCH_PENALTY must be > 0 "
-            "while building the eval cache — the match state is derived "
-            "from the sign of the raw feature score."
-        )
 
     embedding = await rag_service.embedding_provider.embed(question)
     for feature in features:
@@ -284,11 +283,22 @@ async def _record_centroid_states(rag_service, question: str, cands) -> dict[str
         # klassifiziert jede deklarierte Facette (idempotent pro Query).
         await feature.prime(question, embedding)
 
+    reference = [
+        CentroidMatchFeature(
+            weight=1.0,
+            classifier=feature.classifier,
+            facet=feature.facet,
+            facet_name=feature.facet_name,
+            bonus=1.0,
+            penalty=1.0,
+        )
+        for feature in features
+    ]
     states: dict[str, np.ndarray] = {}
-    for feature in features:
+    for feature in reference:
         states[feature.facet_name] = np.array(
             [
-                # sign of the raw score: +bonus => match, -penalty => mismatch
+                # sign of the raw score: +1 => match, -1 => mismatch
                 1.0 if (raw := feature.score(query=question, candidate=cand)) > 0
                 else (-1.0 if raw < 0 else 0.0)
                 for cand in cands
