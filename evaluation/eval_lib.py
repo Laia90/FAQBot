@@ -387,6 +387,9 @@ def weights_snapshot() -> dict:
         # Embedding-Modell bestimmt die komplette Retrieval-Score-Landschaft —
         # ein Wechsel macht jeden gecachten Score wertlos.
         "embedding_model": settings.EMBEDDING_MODEL,
+        # Query-Instruction (Qwen3 asymmetrisches Retrieval) ändert alle
+        # Query-Embeddings → Chroma-Zuruf & Zentroid-Klassifikation → Hard Signal.
+        "embedding_query_instruction": settings.EMBEDDING_QUERY_INSTRUCTION,
         # Auch die Collection (z. B. test5 vs. test6) ist Teil der Landschaft.
         "chroma_collection": settings.CHROMA_COLLECTION,
         "intent_weight": settings.INTENT_WEIGHT,

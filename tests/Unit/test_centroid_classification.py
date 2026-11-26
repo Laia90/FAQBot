@@ -27,7 +27,7 @@ class FakeEmbeddingProvider:
         self.model = "fake-embed"
         self.calls: list[str] = []
 
-    async def embed(self, text: str) -> list[float]:
+    async def embed(self, text: str, instruction: str | None = None) -> list[float]:
         self.calls.append(text)
         vectors = {"a": [1.0, 0.0], "b": [0.0, 1.0]}
         return list(vectors[text[-1]])

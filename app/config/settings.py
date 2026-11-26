@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     # selbst über den embedding_model-Check).
     EMBEDDING_MODEL: str = "nomic-embed-text"
 
+    # Optionale Task-Instruktion für QUERY-Embeddings (Qwen3-Embedding,
+    # asymmetrisches Retrieval: Instruktion nur auf der Query-Seite, KB-
+    # Embeddings bleiben uninstruiert → KEIN DB-/Centroid-Rebuild nötig).
+    # Leer = deaktiviert. Änderung = Hard Signal → Eval-Cache-Rebuild.
+    EMBEDDING_QUERY_INSTRUCTION: str = ""
+
     log_level: str = "INFO"
 
     FAQ_INPUT_FILE: str = "../data/DB-Input/Tabelle_Chatbotfragen.csv"

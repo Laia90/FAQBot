@@ -23,7 +23,7 @@ class FakeEmbeddingProvider:
     def __init__(self, embeddings: dict[str, list[float]]) -> None:
         self.embeddings = embeddings
 
-    async def embed(self, text: str) -> list[float]:
+    async def embed(self, text: str, instruction: str | None = None) -> list[float]:
         return self.embeddings[text]
 
 

@@ -33,8 +33,15 @@ class OllamaEmbeddingProvider(
     async def embed(
         self,
         text: str,
+        instruction: str | None = None,
     ) -> list[float]:
-        """Embed one text and translate provider failures to application errors."""
+        """Embed one text and translate provider failures to application errors.
+
+        ``instruction`` (Qwen3-Embedding-Format) wird NUR dem Query-Text
+        vorangestellt — Dokumenten-Embeddings entstehen ohne Instruktion.
+        """
+        if instruction:
+            text = f"Instruct: {instruction}\nQuery: {text}"
         try:
             response = await self.client.embed(
                 model=self.model,

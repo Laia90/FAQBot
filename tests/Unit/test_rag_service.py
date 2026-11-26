@@ -13,7 +13,7 @@ CONTENT_CONFIG_PATH = Path(__file__).parents[2] / "content_config.yaml"
 
 
 class FakeEmbeddingProvider:
-    async def embed(self, text: str) -> list[float]:
+    async def embed(self, text: str, instruction: str | None = None) -> list[float]:
         return [1.0]
 
 

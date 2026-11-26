@@ -70,6 +70,12 @@ class RagService:
         self.top_k = settings.RAG_TOP_K
         self.min_score = settings.RAG_MIN_SCORE
 
+        # Qwen3-Embedding: optionale Task-Instruktion nur auf der Query-Seite
+        # (asymmetrisches Retrieval); leer/fehlend = aus.
+        self.embedding_instruction = (
+            getattr(settings, "EMBEDDING_QUERY_INSTRUCTION", "") or None
+        )
+
     async def quick_retrieve(
             self,
             question: str,
@@ -169,7 +175,10 @@ class RagService:
         features (e.g. centroid classification) can reuse it without a second
         embedding call.
         """
-        embedding = await self.embedding_provider.embed(question)
+        embedding = await self.embedding_provider.embed(
+            question,
+            instruction=self.embedding_instruction,
+        )
 
         documents = await self.vector_store.search(
             embedding=embedding,

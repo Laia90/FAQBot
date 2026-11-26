@@ -14,7 +14,7 @@ class MockEmbeddingProvider:
     def __init__(self):
         self.embedded_texts: list[str] = []
 
-    async def embed(self, text: str) -> list[float]:
+    async def embed(self, text: str, instruction: str | None = None) -> list[float]:
         self.embedded_texts.append(text)
         return [1.0, 2.0, 3.0]
 
