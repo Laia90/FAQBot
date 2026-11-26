@@ -963,10 +963,16 @@ def generate_kpi_report(eval_dirs: Path | list[Path], run_id: str | None = None)
         resources_files.extend(eval_dir.glob('*-resources.csv'))
         health_files.extend(eval_dir.glob("health_check_*.json"))
 
-    load_files.sort()
-    results_files.sort()
-    resources_files.sort()
-    health_files.sort()
+    # Neueste Dateien je Gruppe — nach mtime (Ankunftszeit), nicht
+    # lexikographisch: Freizügig benannte CSVs (z. B. "tuned-de") sortieren
+    # sich sonst hinter alle Timestamp-Namen und verrechnen veraltete Läufe.
+    def by_mtime(path: Path) -> tuple[float, str]:
+        return (path.stat().st_mtime, path.name)
+
+    load_files.sort(key=by_mtime)
+    results_files.sort(key=by_mtime)
+    resources_files.sort(key=by_mtime)
+    health_files.sort(key=by_mtime)
     
     if not load_files and not results_files:
         raise ValueError(f"No evaluation files found in {[str(d) for d in eval_dirs]} "
