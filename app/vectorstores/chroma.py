@@ -165,3 +165,25 @@ class ChromaVectorStore(VectorStore):
             raise VectorStoreError(
                 "Failed to fetch the vector store database."
             ) from ex
+
+    def set_collection_metadata(self, metadata: dict) -> bool:
+        """Merge metadata into the collection; ``False`` bei Fehlern.
+
+        Bestehende Collection-Metadaten bleiben erhalten (Merge, nicht
+        Replace) — z. B. der ``faq_source_fingerprint``-Stand beim Import.
+        """
+        try:
+            merged = {**(self.collection.metadata or {}), **metadata}
+            self.collection.modify(metadata=merged)
+            return True
+        except Exception as ex:
+            logger.warning("Failed to set collection metadata: %s", ex)
+            return False
+
+    def get_collection_metadata(self) -> dict | None:
+        """Collection-Metadaten lesen (``None`` bei Fehlern)."""
+        try:
+            return self.collection.metadata or {}
+        except Exception as ex:
+            logger.warning("Failed to read collection metadata: %s", ex)
+            return None

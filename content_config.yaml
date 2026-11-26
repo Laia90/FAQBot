@@ -28,7 +28,7 @@ fragetyp_fallback: 'Generell'
 # ein einzelner Decision-Model-Call die Query in die Labels der Facette.
 # metadata_key benennt das FAQ-Feld (und Metadata-Schlüssel) der Kandidaten.
 centroid_facets:
-  fragetyp:
+  paraphrase:
     metadata_key: question_type
     fallback: 'Generell'
     dm_prompt: 'Which question is a structurally valid paraphrase of the user query?'

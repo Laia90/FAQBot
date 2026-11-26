@@ -8,6 +8,8 @@ from app.documents.models import FAQDocument, FAQEntry
 from app.documents.text_importer import TextImporter
 from app.vectorstores.models import VectorDocument
 
+import evaluation.run_db as run_db
+
 class MockEmbeddingProvider:
     def __init__(self):
         self.embedded_texts: list[str] = []
@@ -153,3 +155,78 @@ async def test_faq_importer_imports_new_ids_and_deletes_obsolete_faq_ids() -> No
         "other-source-entry",
     }
     assert embedding_provider.embedded_texts == ["Neuer Eintrag"]
+
+# --------------------------------------------- Quelldatei-Versionierung
+
+class StampingVectorStore(MockVectorStore):
+    """MockVectorStore mit Collection-Metadaten (wie ChromaVectorStore)."""
+
+    def __init__(self, documents=None):
+        super().__init__(documents)
+        self.collection_metadata: dict = {}
+
+    def set_collection_metadata(self, metadata: dict) -> bool:
+        self.collection_metadata.update(metadata)
+        return True
+
+    def get_collection_metadata(self) -> dict:
+        return dict(self.collection_metadata)
+
+
+def test_faq_importer_source_fingerprint_matches_run_db() -> None:
+    """Die app-seitige Berechnung muss bitidentisch zur Run-DB-Version sein."""
+    ids = ["10:abc123", "9:def456", "7:xyz"]
+    assert FAQImporter.source_fingerprint(ids) == run_db.collection_fingerprint(ids)
+
+
+@pytest.mark.asyncio
+async def test_faq_importer_stamps_source_version(tmp_path) -> None:
+    """Live-Import stempelt Datenstand in Collection-Metadaten + Run-DB."""
+    faq = FAQDocument(
+        id="faq",
+        source="data/faq.csv",
+        entries=[
+            FAQEntry(
+                id="entry-1",
+                question="Was ist Kubernetes?",
+                answer="Eine Plattform zur Container-Orchestrierung.",
+                question_type="Definition",
+            ),
+        ],
+    )
+    vector_store = StampingVectorStore()
+    importer = FAQImporter(MockEmbeddingProvider(), vector_store)
+
+    await importer.import_data(faq)
+
+    expected = run_db.collection_fingerprint([entry.id for entry in faq.entries])
+    assert vector_store.collection_metadata["faq_source_fingerprint"] == expected
+    assert vector_store.collection_metadata["faq_source_file"] == "data/faq.csv"
+    assert "faq_source_updated_at" in vector_store.collection_metadata
+
+    # Run-DB: genau ein collection_update-Run mit dem Fingerprint
+    # (isolated_runs_db lenkt RUNS_DB auf tmp_path um — Default-Path genügt).
+    assert run_db.latest_collection_fingerprint() == expected
+
+
+@pytest.mark.asyncio
+async def test_faq_importer_stamp_source_false_skips_stamping() -> None:
+    """Health-Check-Temp-Import: kein Stempel, kein Run-DB-Eintrag."""
+    faq = FAQDocument(
+        id="faq",
+        source="data/faq.csv",
+        entries=[
+            FAQEntry(
+                id="entry-1",
+                question="Frage?",
+                answer="Antwort.",
+                question_type="Definition",
+            ),
+        ],
+    )
+    vector_store = StampingVectorStore()
+    importer = FAQImporter(MockEmbeddingProvider(), vector_store)
+
+    await importer.import_data(faq, stamp_source=False)
+
+    assert vector_store.collection_metadata == {}

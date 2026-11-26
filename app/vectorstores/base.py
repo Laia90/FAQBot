@@ -47,3 +47,22 @@ class VectorStore(ABC):
     ) -> dict[str, Any]:
         """Fetch the entire database as a string."""
         pass
+
+    def set_collection_metadata(
+        self,
+        metadata: dict[str, Any],
+    ) -> bool:
+        """Merge metadata into the collection (e.g. source version stamp).
+
+        Bestehende Schlüssel werden beibehalten; ``metadata`` überschreibt
+        sie bei Namenskonflikt. Default: vom Store nicht unterstützt
+        (``False``) — Store-Implementierungen, die Collection-Metadaten
+        besitzen (Chroma), überschreiben die Methode.
+        """
+        return False
+
+    def get_collection_metadata(
+        self,
+    ) -> dict[str, Any] | None:
+        """Collection-Metadaten lesen; ``None`` wenn nicht unterstützt."""
+        return None

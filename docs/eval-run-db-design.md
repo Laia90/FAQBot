@@ -397,3 +397,30 @@ Der Plan aus §13 ist umgesetzt; Abweichungen und Entscheidungen:
 - **Migration des Alt-Caches** — bestehender Schema-2-Cache wurde
   deterministisch migriert (Rohmatrizen unverändert, `schema=3`,
   `inputs_hash` ergänzt) und archiviert; kein Rebuild nötig.
+
+## 15. Quelldatei-Versionierung (ergänzt zum Design)
+
+Der Health-Check prüft die **Quelldatei** (`Tabelle_Chatbotfragen.csv`), nicht
+die Live-Collection — Leute sollen nachbessern können, bevor die DB aktualisiert
+wird. Damit nachvollziehbar bleibt, ob der geprüfte Stand auch der importierte
+ist:
+
+- **Version = Inhalts-Fingerprint, kein mtime.** Reines Öffnen ändert die mtime
+  nicht, aber Speichern ohne inhaltliche Änderung und OneDrive-Sync tun es —
+  mtime ist also kein brauchbares Versionsmerkmal. Stattdessen fingerprinten
+  wir die Entry-IDs (`ID:content-hash`): `FAQImporter.source_fingerprint()`
+  (app-seitig, bitidentisch zu `run_db.collection_fingerprint`).
+- **Live-Import stempelt:** `FAQImporter.import_data()` schreibt nach dem
+  Sync `faq_source_fingerprint` / `faq_source_updated_at` / `faq_source_file`
+  in die Chroma-Collection-Metadaten (neue API
+  `VectorStore.set_collection_metadata`, Chroma-Override merge-t) und loggt
+  einen Run `collection_update` mit `runs.collection_fingerprint` in die
+  Run-DB. Der Health-Check-Temp-Import stempelt **nicht**
+  (`stamp_source=False`).
+- **Health-Check vergleicht:** Der Report (und der `health_checks`-Snapshot)
+  enthält `source_fingerprint` (geprüfte Datei), `last_import_fingerprint`
+  (letzter `collection_update`-Run) und `source_matches_last_import`.
+  `False` ⇒ „Quelldatei wurde nach dem letzten DB-Import geändert — bitte
+  prüfen/importieren“ oder umgekehrt.
+- **Migration:** `runs.collection_fingerprint` wird per `ALTER TABLE` ergänzt
+  (idempotent in `init_db`).

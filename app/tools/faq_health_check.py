@@ -22,6 +22,7 @@ from app.models.faq_health import (
 from app.quality.ranking.reranker import Reranker
 from app.vectorstores.base import VectorStore
 from app.vectorstores.temp_chroma import TempChromaStore
+from app.documents.faq_importer import FAQImporter
 
 # Run-DB-Logbuch: nur im Repo-Betrieb verfügbar (fehlertolerant, im
 # Deployment ohne evaluation/-Paket schlicht deaktiviert).
@@ -120,10 +121,17 @@ class FAQHealthCheckService:
                     )
 
                 importer = self.create_importer(temp_store)
-                await importer.import_data(faq_document)
+                # Temp-Import: kein Live-Update → kein Collection-Stempel
+                # (sonst würde der Health-Check fälschlich als „Live-Import“
+                # in der Run-DB landen).
+                await importer.import_data(faq_document, stamp_source=False)
                 logger.info("Imported %d entries into temp store", len(faq_document.entries))
 
                 report = await self._run_qa_checks(temp_store, faq_document.entries)
+                self._stamp_report_version_info(
+                    report,
+                    [entry.id for entry in faq_document.entries],
+                )
 
                 report_path = self._write_health_check_to_file(
                     result=report,
@@ -445,6 +453,39 @@ class FAQHealthCheckService:
             health_rate=health_rate,
             unhealthy_ids=unhealthy_ids,
         )
+
+    def _stamp_report_version_info(
+        self,
+        report: FAQHealthCheckReport,
+        entry_ids: list[str],
+    ) -> None:
+        """Quelldatei-Version in den Report schreiben (fehlertolerant).
+
+        ``source_fingerprint`` = Stand der geprüften Quelldatei;
+        ``last_import_fingerprint`` = Stand, mit dem die Live-Collection
+        zuletzt gebaut wurde (aus der Run-DB). Beide identisch → der Check
+        lief auf dem gegenwärtig live abgebildeten Datenstand.
+        """
+        try:
+            report.source_fingerprint = FAQImporter.source_fingerprint(entry_ids)
+        except Exception as ex:
+            logger.warning("Could not fingerprint source file (%s)", ex)
+        if run_db is None:
+            return
+        try:
+            settings = get_settings()
+            report.last_import_fingerprint = run_db.latest_collection_fingerprint(
+                collection_name=settings.CHROMA_COLLECTION,
+            )
+            if (
+                report.source_fingerprint is not None
+                and report.last_import_fingerprint is not None
+            ):
+                report.source_matches_last_import = (
+                    report.source_fingerprint == report.last_import_fingerprint
+                )
+        except Exception as ex:  # pragmatisch: niemals QA scheitern lassen
+            logger.warning("Run-DB: could not read last import version (%s)", ex)
 
     def _record_health_check_in_db(
         self,

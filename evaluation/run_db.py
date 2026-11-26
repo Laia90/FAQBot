@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS runs (
     inputs_hash   TEXT,
     config_hash   TEXT,
     collection_name TEXT,
+    collection_fingerprint TEXT,
     seed          INTEGER,
     notes         TEXT
 );
@@ -179,11 +180,15 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
 
 def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(_SCHEMA)
-    # Migration für vor der Spalte „best_trial_params" angelegte DBs.
-    try:
-        conn.execute("ALTER TABLE tuning_runs ADD COLUMN best_trial_params TEXT")
-    except sqlite3.OperationalError:
-        pass  # Spalte existiert bereits
+    # Migrationen für vor der jeweiligen Spalte angelegte DBs.
+    for alter in (
+        "ALTER TABLE tuning_runs ADD COLUMN best_trial_params TEXT",
+        "ALTER TABLE runs ADD COLUMN collection_fingerprint TEXT",
+    ):
+        try:
+            conn.execute(alter)
+        except sqlite3.OperationalError:
+            pass  # Spalte existiert bereits
     conn.execute(
         "INSERT OR REPLACE INTO schema_version(version) VALUES (?)",
         (SCHEMA_VERSION,),
@@ -337,6 +342,66 @@ def finish_run(run_id: str | None, status: str = "done", *,
             conn.commit()
     except sqlite3.Error as ex:
         print(f"  run-db: could not finish run ({ex}).")
+
+
+def record_collection_update(fingerprint: str, *, collection_name: str | None = None,
+                             notes: str | None = None,
+                             path: Path | None = None) -> str | None:
+    """Archiviere einen Collection-Import als Run ``collection_update``.
+
+    Hält fest, mit welchem Quelldatei-Stand (``fingerprint`` über die
+    Entry-IDs ``ID:content-hash``) die Live-Collection zuletzt gebaut wurde —
+    die Versionskette „Quelldatei → Import“ wird so in der Run-DB
+    nachvollziehbar und lässt sich gegen ``health_checks.collection_fingerprint``
+    (Stand der im Health-Check geprüften Quelldatei) vergleichen.
+    """
+    run_id = start_run("collection_update", collection_name=collection_name,
+                       notes=notes, path=path)
+    if not run_id:
+        return None
+    try:
+        with closing(_connect(path)) as conn:
+            conn.execute(
+                "UPDATE runs SET collection_fingerprint = ?, finished_at = ?,"
+                " status = 'done' WHERE run_id = ?",
+                (fingerprint, now(), run_id),
+            )
+            conn.commit()
+    except sqlite3.Error as ex:
+        print(f"  run-db: could not stamp collection update ({ex}).")
+    return run_id
+
+
+def latest_collection_fingerprint(*, collection_name: str | None = None,
+                                  path: Path | None = None) -> str | None:
+    """Fingerprint des letzten geloggten Collection-Imports (oder ``None``).
+
+    Berücksichtigt nur ``collection_update``-Runs; dient dem Health-Check
+    als „fürs letzte Update benutzte Datei“-Version zum Vergleich mit dem
+    Stand der gerade geprüften Quelldatei.
+    """
+    try:
+        with closing(_connect(path)) as conn:
+            if collection_name:
+                row = conn.execute(
+                    "SELECT collection_fingerprint FROM runs"
+                    " WHERE kind = 'collection_update'"
+                    "   AND collection_name = ?"
+                    "   AND collection_fingerprint IS NOT NULL"
+                    " ORDER BY started_at DESC LIMIT 1",
+                    (collection_name,),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT collection_fingerprint FROM runs"
+                    " WHERE kind = 'collection_update'"
+                    "   AND collection_fingerprint IS NOT NULL"
+                    " ORDER BY started_at DESC LIMIT 1",
+                ).fetchone()
+        return row[0] if row else None
+    except sqlite3.Error as ex:
+        print(f"  run-db: could not query last collection update ({ex}).")
+        return None
 
 
 # ------------------------------------------------------------ Detaildaten

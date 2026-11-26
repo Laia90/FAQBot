@@ -91,6 +91,11 @@ class FAQHealthCheckReport(BaseModel):
     embedding_health: EmbeddingHealthReport
     messages: List[str] = Field(default_factory=list)
     checked_at: str = ""
+    # Quelldatei-Versionierung: Inhalts-Fingerprint der geprüften Datei
+    # ("ID:content-hash" der Entries) vs. Stand des letzten Live-Imports.
+    source_fingerprint: str | None = None
+    last_import_fingerprint: str | None = None
+    source_matches_last_import: bool | None = None
 
     class Config:
         arbitrary_types_allowed = True

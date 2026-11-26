@@ -28,7 +28,9 @@ from evaluation.run_db import (
     init_db,
     jitter_spread,
     load_cache_archive,
+    latest_collection_fingerprint,
     record_case_results,
+    record_collection_update,
     record_health_check,
     record_kpi_report,
     record_quality_run,
@@ -341,6 +343,33 @@ def test_record_health_check(db_path: Path) -> None:
     ).fetchone()
     con.close()
     assert row == (100, "OK", 2, 0.31, "abc")
+
+
+def test_record_collection_update_and_latest_lookup(db_path: Path) -> None:
+    run_db.record_collection_update("f1", collection_name="faq", path=db_path)
+    run_db.record_collection_update("f2", collection_name="faq", path=db_path)
+    run_db.record_collection_update("fx", collection_name="other", path=db_path)
+
+    # Fingerprint in der runs-Zeile der collection_update-Runs.
+    import sqlite3
+    con = sqlite3.connect(db_path)
+    rows = con.execute(
+        "SELECT collection_fingerprint FROM runs WHERE kind = 'collection_update'"
+        " ORDER BY started_at"
+    ).fetchall()
+    con.close()
+    assert [r[0] for r in rows] == ["f1", "f2", "fx"]
+
+    # Letzter Import je Collection; andere Collections nicht vermischt.
+    assert latest_collection_fingerprint(collection_name="faq", path=db_path) == "f2"
+    assert latest_collection_fingerprint(collection_name="other", path=db_path) == "fx"
+    # Nur collection_update-Runs zählen.
+    start_run("quality", path=db_path)
+    assert latest_collection_fingerprint(collection_name="faq", path=db_path) == "f2"
+
+    # buildDB ohne collection_update-Runs → None.
+    assert latest_collection_fingerprint(collection_name="nix",
+                                         path=db_path.parent / "empty.db") is None
 
 
 def test_init_db_is_idempotent(db_path: Path) -> None:
