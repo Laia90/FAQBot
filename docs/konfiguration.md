@@ -16,13 +16,23 @@ Die Laufzeitkonfiguration kommt aus Umgebungsvariablen und der `.env`-Datei. Das
 | `LOG_LEVEL` | Python-Logstufe | `INFO` |
 | `FAQ_INPUT_FILE` | Eingabe-CSV für FAQ-Import und Health Check | `../data/DB-Input/Tabelle_Chatbotfragen.csv` |
 | `CONTENT_CONFIG_FILE` | YAML-Datei für Texte, Filter und Prompts | `./content_config.yaml` |
+| `OLLAMA_KEEP_ALIVE` | Wie lange Ollama Modelle geladen hält (`-1` = dauerhaft) | `-1` |
 | `NUMBER_OF_TURNS` | Maximale Gesprächshistorie in Turns | `5` |
-| `CHROMA_PATH` | Persistenter Chroma-Speicher | `../data/chroma` |
+| `EMBEDDING_MODEL` | Embedding-Modell; Wechsel erfordert DB- **und** Zentroid-Rebuild | `nomic-embed-text` |
+| `EMBEDDING_QUERY_INSTRUCTION` | Optionale Task-Instruktion, die **nur** auf Query-Embeddings angewendet wird (Qwen3, asymmetrisches Retrieval; KB-Embeddings bleiben uninstruiert → **kein DB-/Centroid-Rebuild nötig**). Leer = deaktiviert. Änderung = Hard Signal → Eval-Cache-Rebuild | leer |
+| `DB_PATH` | Persistenter Chroma-Speicher (Chroma-Ordner und Zentroiden) | `../data/chroma` |
 | `CHROMA_COLLECTION` | Name der persistenten Chroma-Collection | `faq-bot` |
 | `CHROMA_TEMP_PATH` | Präfix/Pfad für temporäre QA-Collections | `./temp_qa_db` |
 | `RAG_TOP_K` | Anzahl der Kandidaten für RAG-Kontext | `5` |
 | `RAG_MIN_SCORE` | Mindestscore für regulären RAG-Kontext | `0.3` |
 | `RAG_MIN_SCORE_GAP` | Mindestabstand der Quick-Chat-Top-Kandidaten | `0.1` |
+| `CENTROID_FILE_NAME` | Dateiname der Zentroiden unter `DB_PATH` | `centroids.json` |
+| `CENTROID_CONFIDENCE_FLOOR` | Nötige Cosine-Ähnlichkeit zum Top-Label | `0.30` |
+| `CENTROID_CONFIDENCE_MARGIN` | Nötiger Abstand Top1 − Top2 der Label-Ähnlichkeiten | `0.05` |
+| `CENTROID_DM_FALLBACK` | Unsichere Facetten per zusätzlichem DM-Call klassifizieren | `true` |
+| `CENTROID_FACET_WEIGHTS` | Ein Gewicht je Eintrag in `centroid_facets`; `0` = Feature aus | `[0.0]` |
+| `CENTROID_MATCH_BONUS` | Bonus bei passendem Facetten-Label | `0.15` |
+| `CENTROID_MATCH_PENALTY` | Malus bei abweichendem Facetten-Label | `0.10` |
 | `INTENT_WEIGHT` | Gewicht des Intent-Features | `1.0` |
 | `INTENT_MATCH_BONUS` | Bonus für übereinstimmenden Fragetyp | `0.15` |
 | `INTENT_MISMATCH_PENALTY` | Malus für abweichenden Fragetyp | `0.1` |
@@ -36,7 +46,11 @@ Die Laufzeitkonfiguration kommt aus Umgebungsvariablen und der `.env`-Datei. Das
 | `PROFILER_OUTPUT_FORMAT` | Ausgabeformat | `html` |
 | `PROFILER_RUN_ID` | Optionale ID für einen Profiling-Lauf | nicht gesetzt |
 
-Die tatsächlichen Laufzeitwerte können durch `.env` oder Prozess-Umgebungsvariablen überschrieben werden. Im Demo-Paket sind `FAQ_INPUT_FILE=./data/faq.csv` und `CHROMA_PATH=./data/chroma` passend zur Paketstruktur. Für den Quellcode-Checkout sind im Standardlayout typischerweise `FAQ_INPUT_FILE=../data/DB-Input/Tabelle_Chatbotfragen.csv` und `CHROMA_PATH=../data/chroma` erforderlich. Überprüfe die Werte nach Änderungen an den Prompt-Einträgen.
+Die tatsächlichen Laufzeitwerte können durch `.env` oder Prozess-Umgebungsvariablen überschrieben werden. Im Demo-Paket sind `FAQ_INPUT_FILE=./data/faq.csv` und `DB_PATH=./data/chroma` passend zur Paketstruktur. Für den Quellcode-Checkout sind im Standardlayout typischerweise `FAQ_INPUT_FILE=../data/DB-Input/Tabelle_Chatbotfragen.csv` und `DB_PATH=../data/chroma` erforderlich. Überprüfe die Werte nach Änderungen an den Prompt-Einträgen.
+
+### Score-Skala der Chroma-Collection (Cosine)
+
+Neue Collections werden mit `hnsw:space: cosine` angelegt (`app/vectorstores/chroma.py`, `temp_chroma.py`); der gelieferte Score ist damit `1 − distance` = Kosinus-Ähnlichkeit in `[-1, 1]`. Der Space wird beim Anlegen festgelegt und kann nicht nachträglich geändert werden — bestehende L2-Collections müssen über `python -m evaluation.rebuild_collection` neu erzeugt werden. `RAG_MIN_SCORE`/`RAG_MIN_SCORE_GAP` und alle abgeleiteten Gate-Thresholds gelten nur für die jeweilige Score-Skala: Nach einem Collection-Wechsel (L2 ↔ Cosine) bzw. Modellwechsel immer neu tunen (`docs/eval-runs.md`).
 
 ### Decision-Model-Gewichte
 
@@ -48,6 +62,15 @@ DECISION_MODEL_WEIGHTS=[0.3,0.3,0.3,0.3]
 
 Bei abweichender Anzahl bricht die Abhängigkeitskonfiguration mit einem `ValueError` ab. Beim Hinzufügen, Entfernen oder Umsortieren eines Decision-Prompts deshalb auch `.env` und die Deployment-Vorlage `.env.example` anpassen und die Reranker-Tests ausführen.
 
+### Zentroid-Facetten
+
+`centroid_facets` (Reihenfolge in der YAML = Reihenfolge der Gewichte in `CENTROID_FACET_WEIGHTS`, Gewicht `0` = Feature inaktiv) klassifiziert die Nutzer-Query pro Facette über Zentroiden. Die Zentroiden werden beim DB-Update automatisch aus den Frage-Embeddings der Wissensbasis neu berechnet (`CENTROID_FILE_NAME` unter `DB_PATH`). Je Facette:
+
+- `metadata_key`: FAQ-Feld bzw. Metadata-Schlüssel, dessen Label mit der Query-Klassifikation verglichen wird (z. B. `question_type`, `subjects`).
+- `fallback`: Label, wenn keine Klassifikation möglich ist.
+- `multi_label: true`: Facette kann mehrere Labels tragen (Teil-Treffer flankiert den Score).
+- `dm_prompt`: Frage an das Decision-Model für den Kaskaden-Fallback (`CENTROID_DM_FALLBACK`), falls Zentroid-Ähnlichkeit unter `CENTROID_CONFIDENCE_FLOOR` bzw. mit Abstand unter `CENTROID_CONFIDENCE_MARGIN` unsicher ist.
+
 ## `content_config.yaml`
 
 Die derzeit von der App verwendeten Schlüssel sind:
@@ -58,6 +81,7 @@ Die derzeit von der App verwendeten Schlüssel sind:
 | `fragetyp_filter` | Geordnete Regex-Muster für die Intent-/Fragetyp-Erkennung |
 | `fragetyp_fallback` | Fragetyp, wenn kein Filter passt |
 | `decision_model_prompts` | Benannte Decision-Aufgaben; Reihenfolge bestimmt die Gewichtszuteilung |
+| `centroid_facets` | Query-seitige Facetten-Klassifikation über Zentroiden; Reihenfolge bestimmt die `CENTROID_FACET_WEIGHTS`-Zuteilung |
 
 Fallbacks und Texte, die im Chat erscheinen, sollten auf Deutsch formuliert sein. Decision-Prompts sind Anweisungen an das Modell und sollten sprachlich zu den Nutzerfragen passen.
 

@@ -56,12 +56,31 @@ Punkte aus der laufenden Session oben, Roadmap unten.
       Results-CSV (`chroma_top_3/5/10`, normalisiert über answerable wie in
       `evaluate_rag`) berechnet statt auf nomic-Konstanten (0.9492/0.9746)
       gepinnt zu sein. Verifiziert: 98.31 % / 100 % für den Lauf 26.11.
+- [x] **Cosine-Umstellung + Instruktions-Retrieval + Eval-Harness** (26.11.,
+      insg. `e9004dd`, `0758057`, `9cc9152`): Chroma-Collections neu mit
+      `hnsw:space: cosine` (Collection `test6-cosine`, rebuild via
+      `evaluation/rebuild_collection.py`); Qwen3-Query-Instruktion
+      (`EMBEDDING_QUERY_INSTRUCTION`, nur Query-seitig, kein DB-Rebuild,
+      Eval-Cache-Hard-Signal); Eval-Harness mit Profil-Overlays
+      (`evaluation/profiles/<name>.env`), Run-Tagging und
+      `--mode tuning/compare` (Workflow + geplante Läufe: `docs/eval-runs.md`).
+      Tuning auf Cosine durch (best_f05 0.9190 nominal → empfohlene robuste
+      Plateau-Stelle f05 0.9109, von der Quality-Eval exakt reproduziert —
+      Differenz zu `best_f05` ist by design, siehe `docs/evaluation.md`,
+      Parameter-Tuning). Offene Frage in den geplanten Runs: Wert von laya
+      (R3.0-Stripped-Baseline vs. G1-Vollkonfiguration).
+- [x] **calculate_kpis: Results-Auswahl zeitsortiert** — behoben (26.11.):
+      Auswahl der neuesten Results-Datei nach mtime statt lexikographisch
+      (hat den 14:39er-Cosine-Lauf mit dem alten `tuned-de`-CSV verwechselt
+      und fälschlicherweise f05 0.9337 statt 0.9109 gemeldet).
 - [ ] **request_looper / Load-Profiler** — Latenzbilanz des Live-Configs
       messen, sobald die mit-DM-Konfiguration den 110er-Baseline bestätigt.
-- [ ] **Dokumentation heben** — READMEs auf die Output-Ordnerstruktur
-      (`Qualitätsevaluation`, `Loadtest`, `KPIs`, `Tuning`), den Zentroid-Workflow
-      und das Tuning-Verhalten (Cache, Seed, `tuning_config.yaml`) machen.
-      Tuning-README ist schon aktuell.
+- [x] **Dokumentation heben** — erledigt (26.11.): `docs/konfiguration.md`
+      (Cosine-Score-Skala, `EMBEDDING_MODEL`, `EMBEDDING_QUERY_INSTRUCTION`,
+      `CENTROID_*`, `centroid_facets`, `DB_PATH` statt `CHROMA_PATH`),
+      `docs/evaluation.md` (Eval-Harness: Profile, Tagging, Compare,
+      Optuna-Tuning-Phasen inkl. `best_f05` vs. `f05_at_recommendation`),
+      README-Architekturzeile. Tuning-README ist schon aktuell.
 - [ ] **Anwendungs-Anleitungen** prüfen/ergänzen (siehe `docs/`):
       - Büromanagement: `content_config.yaml` bearbeiten, Health-Check nutzen
       - IT: DB-Update inkl. Zentroiden, Tuning, `evaluate_rag`, KPIs

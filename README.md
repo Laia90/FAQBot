@@ -26,7 +26,7 @@ Dieses README ist der Einstieg für Betrieb und Weiterentwicklung. Detaillierte 
 1. FastAPI nimmt eine Frage entgegen (`POST /chat` oder `POST /chat/quick`).
 2. Der Embedding-Provider erstellt über Ollama einen Vektor für die Frage.
 3. ChromaDB liefert ähnliche FAQ-Kandidaten.
-4. Der Reranker kombiniert Retrieval-Scores mit Intent-, Keyword- und benannten Decision-Model-Features.
+4. Der Reranker kombiniert Retrieval-Scores mit Intent-, Keyword-, Zentroid-Facetten- und benannten Decision-Model-Features; Query-Embeddings können optional mit einer Task-Instruktion erzeugt werden (asymmetrisches Retrieval).
 5. Beim Quick Chat entscheidet das Answerability-Gate anhand von Score, Score-Abstand und vorhandenem Antworttext, ob die FAQ-Antwort ausgegeben wird.
 6. Beim normalen Chat wird der RAG-Kontext mit dem Gesprächsverlauf an das Chat-Modell übergeben.
 
