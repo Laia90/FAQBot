@@ -1,0 +1,6 @@
+# R3.6: intent + keyword + decision_model optimieren; Zentroiden im Profil auf 0
+tune:
+  intent: true
+  keyword: true
+  decision_model: true
+  centroid: false

@@ -1,0 +1,6 @@
+# G2: alle Gruppen optimieren
+tune:
+  intent: true
+  keyword: true
+  decision_model: true
+  centroid: true

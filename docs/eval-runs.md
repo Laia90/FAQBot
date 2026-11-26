@@ -3,12 +3,12 @@
 Stand: 2026-11-26 · Basis: qwen3-embedding (normalisiert), laya als DM,
 Collection `test6-cosine`, DE-Prompts.
 
-## TL;DR Priorisierung (revidiert: laya-Wert zuerst hinterfragen)
+## TL;DR Priorisierung (revidiert: Faktor-Design statt G1-Pauschalfrage)
 
-1. **R3.0** Stripped-Baseline: ohne DM + ohne Zentroiden + ohne Instruktion → **Tuning → Eval** (neue Referenz, alte getunten Params passen nicht zur Feature-Konstellation)
-2. **R1.1s** Query-Instruktion A/B **auf der Stripped-Baseline** (eval mit R3.0-Params; nur wenn Signal → R1.2s Re-Tuning)
-3. **R2.x/G** DM-Layering: auf dem R1-Sieger-Setup volle DM-Konfiguration tunen → direkter „mit DM vs. ohne DM"-Vergleich
-4. **R4.1** Loadtest-Matrix (nur produktionsrelevant)
+1. **R3.0** Stripped-Baseline: ohne DM + ohne Zentroiden + ohne Instruktion → **Tuning → Eval** (neue Referenz)
+2. **Stufe 1 Einzelfaktoren** auf derselben Matrix: **R3.2** (nur DM), **R3.1** (nur Zentroiden), **R1.1s** (nur Instruktion, EN) — je Arm frisch getunt, Vergleich via `--mode compare`
+3. **Stufe 2 Kombis** nur mit gerechtfertigten Faktoren: R3.5 (Zentroiden+Instr), R3.6 (DM+Instr), G1, Endpunkt **G2** (DM+Zentroiden+Instr)
+4. **R4.1** Loadtest-Matrix auf dem Sieger-Setup
 5. Rest nach Bedarf.
 
 ---
@@ -19,21 +19,19 @@ Query-seitige Instruktion (KB-Embeddings unverändert → **kein DB-/Centroid-
 Rebuild**; Änderung ist Hard Signal → Eval-Cache-Rebuild; Chroma-Ranking ändert
 sich, Gate-/Tuning-Werte müssen mitkalibriert werden).
 
-**A/B jetzt auf der Stripped-Baseline (R3.0):** DM=0 + Zentroiden=0, damit der
-Instruktionseffekt nicht von (teuren, fragilen) DM-Scores verwaschen
-wird. Variante:
+**Einzelfaktor-Arm im R3-Faktor-Design** (Tabelle dort): DM=0 + Zentroiden=0,
+damit der Instruktionseffekt nicht von (teuren, fragilen) DM-Scores
+verwaschen wird. Wichtig: der Instruktionseffekt wird gegen einen **frisch
+getunten** R3.0 (nicht die Alt-Params) verglichen, und jeder Instruktion-Arm
+wird selbst frisch getunt (Konvention 4) — ein separates „R1.2s Re-Tuning"
+ist damit entfallen.
 
-| ID | Variante | Instruction |
-|----|----------|-------------|
-| R1.1s | A/B gegen R3.0-Params | `Given a user question about an internal company FAQ, retrieve the most relevant FAQ entry that answers it` |
-| R1.1s-b | DE-Variante | gleiche Instruktion auf Deutsch (Sprachvergleich wie bei den DM-Prompts) |
-| R1.2s | Instruction + Re-Tuning | `--mode tuning --profile R1.1s(‑b)` auf der besseren Variante; empfohlene Werte ins Profil, dann Profile-Eval |
-
-Workflow je Variante: `python -m evaluation.evaluate --mode quality --profile <ID>`
-(Eval + KPIs in einem Zug; Profil = Env-Overlay, `.env` bleibt unangetastet,
-runs.notes erhält den Tag). Danach Re-Tuning, wenn vielversprechend.
+Workflow je Variante: `--mode tuning --profile <id> --trials 5000` →
+empfohlene Werte ins Profil → `--mode quality --profile <id>` → Vergleich
+via `--mode compare --tag <id>`.
 Hinweis: der Cache-Rebuild baut trotz DM=0 die DM-Rohmatrix live mit (eval-Pfad
-holt das volle Prompt-Set) — einmaliger Kostenposten je Variante, akzeptabel.
+holt das volle Prompt-Set) — einmaliger Kostenposten je Instruktion (und je
+Sprachvariante), akzeptabel.
 
 ## R3.0 — Stripped-Baseline (NEU, VOR R1.1s)
 
@@ -55,7 +53,7 @@ einer `tuning_config.yaml` — der Runner zieht automatisch
 intent+keyword, DM/Zentroiden gepinnt auf die Profil-0en; sonst würde das
 Tuning DM-Gewichte suchen, die im Run gar nicht aktiv sind). Fehlt die Datei,
 wird jede Gruppe optimiert (passend für G1). Zwei Lesarten:
-- R3.0 vs. R2.2-Äquivalent (volle Config auf Cosine): **Wert von laya** —
+- R3.0 vs. **R3.2** (nur DM, frisch getunt): isolierter **Wert von laya** —
   wenn die Decke gleich bleibt, ist laya verzichtbar (CPU-Kosten 0).
 - R3.0 ist die Kontroll-Referenz für R1.1s (Instruktionseffekt rein auf
   Embedding + Chroma-Cosine + Intent/Keyword).
@@ -71,15 +69,37 @@ identisch**; der Wechsel ändert nur die Score-Skala (base: `1−d²` → `cos`)
 | R2.2 → **G1** | Volle DM+Zentroiden-Config auf Cosine frisch getunen → Eval | aufgenommen in **DM-Layering (Schritt 3)** — kein separater Block mehr |
 | R2.3 → **R4.1** | Loadtest | in die Loadtest-Matrix integriert; erst auf finaler Sieger-Config aussagekräftig |
 
-## R3 — Ablationen (nur falls G1 > R3.0)
+## R3 — Faktor-Design (DM × Zentroiden × Instruktion)
 
-| ID | Setup | ENV | Status |
-|----|-------|-----|--------|
-| R3.0 | **Stripped-Baseline** (ohne DM, ohne Zentroiden, ohne Instruktion) | siehe oben | **Aktiv — Schritt 1, Tuning → Eval** |
-| R3.1 | nur Zentroiden | `DECISION_MODEL_WEIGHTS=[0,0,0,0]`, Zentroiden aktiv | **bedingt** — nur wenn G1 > R3.0; trennt, ob DM oder Zentroiden den Gewinn tragen |
-| R3.2 | nur DM | `CENTROID_FACET_WEIGHTS=[0,0]` | **bedingt** — wie R3.1 |
+G1 (DM **und** Zentroiden) kann „brauchen wir laya?" nicht beantworten:
+ein G1 ≤ R3.0 zeigt nur, dass die Kombi nichts bringt. Daher 2³-Faktorial —
+
+| ID | DM | Zentroiden | Instruktion | Profil + Tuning-Gruppen | Status |
+|----|----|-----------|-------------|--------------------------|--------|
+| R3.0 | 0 | 0 | 0 | — | **läuft** (Schritt 1) |
+| R3.2 | ✔ | 0 | 0 | `R3.2` (+DM) | Struktur liegt, Warteschlange |
+| R3.1 | 0 | ✔ | 0 | `R3.1` (+Zentroiden) | Struktur liegt, Warteschlange |
+| R1.1s | 0 | 0 | ✔ EN | `R1.1s` (nur Intent+Keyword) | Struktur liegt, nach `R3.0` |
+| R1.1s-b | 0 | 0 | ✔ DE | `R1.1s-b` | nur wenn EN vs. R3.0 signal |
+| R3.5 | 0 | ✔ | ✔ EN | `R3.5` (+Zentroiden) | nach R1-Richtungsentscheid |
+| R3.6 | ✔ | 0 | ✔ EN | `R3.6` (+DM) | nach R1-Richtungsentscheid |
+| G1 | ✔ | ✔ | 0 | `G1` (+alles) | alter Layering-Arm |
+| G2 | ✔ | ✔ | ✔ EN | `G2` (+alles) | Endpunkt |
+
+**Stufe 1** (Einzelfaktoren): R3.2, R3.1, R1.1s gegen R3.0 → welcher Faktor
+trägt überhaupt? **Stufe 2** (Kombis) nur mit den Faktoren, die Stufe 1
+gerechtfertigt hat; G2 als Referenz-Endpunkt, G1 als Zwischenschritt für
+den Layaway-Vergleich „mit laya vs. ohne".
+
+Je Arm der Ablauf wie gehabt: Tuning mit Profil-Overlay (`--mode tuning
+--profile <id> --trials 5000`) → empfohlene Werte (inkl.
+`RAG_MIN_SCORE`/`_GAP`) in die Profil-Datei → `--mode quality --profile
+<id>` → muss `f05_at_recommendation` reproduzieren → `--mode compare
+--tag <id>`. Instruktion-Arme erzwingen je einen Cache-Rebuild (Hard
+Signal) — die DM-Rohmatrix wird mitgebaut, Kosten einmalig je Instruktion.
+
 | ~~R3.3~~ | beide = 0 | — | **ENTFÄLLT** = R3.0 |
-| R3.4 | DM-Sparschaltung: nur `information requirement` + `intent` | 2 statt 4 Requests im gebündelten Call | **behalten** — Latenz-/Kostenarm nach dem Layering |
+| R3.4 | DM-Sparschaltung: nur `information requirement` + `intent` | 2 statt 4 Requests im gebündelten Call | **behalten** — Latenz-/Kostenarm NACH dem Faktor-Design, auf dem Sieger-Setup |
 
 ## R4 — Cascade/Loadtest
 
