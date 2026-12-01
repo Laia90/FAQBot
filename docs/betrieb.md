@@ -8,7 +8,7 @@ Diese Anleitung beschreibt die lokale Entwicklungs- und Betriebsumgebung des FAQ
 - Ollama als lokal erreichbarer Dienst
 - Die in `.env` konfigurierten Modelle:
   - Chatmodell aus `OLLAMA_MODEL`
-  - Embedding-Modell `nomic-embed-text` (wird vom Embedding-Provider verwendet)
+  - Embedding-Modell aus `EMBEDDING_MODEL` (Standard in `.env.example`: `qwen3-embedding:latest`)
   - Decision-Modell aus `DECISION_MODEL`, standardmäßig `laya`
 - Speicherplatz für die virtuelle Umgebung, Ollama-Modelle und den Chroma-Index
 
@@ -99,7 +99,7 @@ FAQ-Bot-demo/
 
 In diesem Paket verweist `.env.example` auf `./data/faq.csv` und `./data/chroma`. Diese Paketpfade dürfen nicht ungeprüft als Pfade für den Quellcode-Checkout übernommen werden. Der Paket-Builder verwendet die lokale `.env` im Repository, um die Quell-FAQ zu finden, und kopiert eine Demo-Kopie in das Paket. Prüfe vor Weitergabe die enthaltenen FAQs und Konfiguration.
 
-Das Demo-Setup lädt `gemma:2b` und `nomic-embed-text`. Stelle zusätzlich sicher, dass das in `DECISION_MODEL` konfigurierte Modell in der lokalen Ollama-Installation verfügbar ist.
+Das Demo-Setup lädt die in `.env` konfigurierten Modelle (Standard: `gemma:2b` als Chatmodell, `qwen3-embedding:latest` als Embedding-Modell). Stelle zusätzlich sicher, dass das in `DECISION_MODEL` konfigurierte Modell in der lokalen Ollama-Installation verfügbar ist.
 
 ## Sicherheits- und Betriebsgrenzen
 

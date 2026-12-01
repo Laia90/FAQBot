@@ -449,3 +449,19 @@ ist:
   Compare-Sicht zeigt sie gekürzt (`note`-Spalte).
 - **Migration:** Bestands-DBs erhalten die Spalte beim nächsten `_connect`
   automatisch; alte Zeilen haben `description = NULL`.
+
+## 16. Cache-Bump auf SCHEMA 4 — Instruktions-Features (R7, 30.11.)
+
+- **Neu:** `CACHE_SCHEMA = 4` in `evaluation/eval_lib.py`; der Cache
+  hält zusätzlich die Roh-Cosines der Instruktions-Features
+  (`aspect_instructions`: Query-Embedding mit Aspekt-Instruktion gegen
+  fixe, uninstruierte Kandidaten-Embeddings).
+- **Trigger:** ein nicht-leeres `embedding_aspect_instructions`
+  (content_config.yaml) oder eine Änderung der Instruktions-Texte ist
+  ein Hard Signal → Rebuild. Die Kandidaten-Embeddings sind
+  instruktionsunabhängig → kein DB-/Centroid-Rebuild.
+- **Kompatibilität:** `load_cache` akzeptiert Schema 3 → 4 nicht
+  on-the-fly; Rebuild via `--refresh-cache` (baut die DM-Rohmatrix
+  live mit, Kosten einmalig je Instruktions-Satz). Alte Caches bleiben
+  über das `cache_builds`-Archiv der Run-DB wiederherstellbar, solange
+  die Hard-Signaturen unverändert bleiben.

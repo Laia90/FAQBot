@@ -4,6 +4,13 @@ Stand: 2026-11-19. Ergebnis der Experimente zur DM-Ersetzung durch die
 Zentroid-Cascade — beide Varianten sind **negativ** abgeschlossen; die
 Möglichkeit bleibt aber erhalten, sie hier Schritt für Schritt beschrieben.
 
+> **Aktualisierung 2026-12-01:** Der 2³-Faktor-Versuchsplan in
+> [Eval-Runs](eval-runs.md) hat die Frage systematischer beantwortet:
+> R3.2 (nur DM, frisch getunt) liegt **unter** der Stripped-Baseline R3.0
+> (f05 0.9158 vs. 0.9321), R3.1 (nur Zentroiden) darüber (0.9363). Die
+> Zahlen unten stammen aus dem älteren Versuchsaufbau (Alt-Params, L2-Skala)
+> und dienen nur noch als historischer Kontext.
+
 ## Ergebnis der Experimente (vorherige Versuche, nicht weiterverfolgt)
 
 | Konfiguration | Tuning-F0.5 | End-to-End | DM-Calls pro Query |

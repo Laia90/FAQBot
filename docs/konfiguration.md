@@ -4,7 +4,7 @@ Die Laufzeitkonfiguration kommt aus Umgebungsvariablen und der `.env`-Datei. Das
 
 ## `.env`
 
-`.env.example` wird beim Erstellen des Windows-Demo-Pakets mitgegeben und enthält deshalb Paketpfade. Für eine Entwicklungs-Checkout erstellst du `.env` daraus und passt mindestens `FAQ_INPUT_FILE` und `CHROMA_PATH` an die lokale Datenablage an. `.env` wird nicht eingecheckt.
+`.env.example` wird beim Erstellen des Windows-Demo-Pakets mitgegeben und enthält deshalb Paketpfade. Für eine Entwicklungs-Checkout erstellst du `.env` daraus und passt mindestens `FAQ_INPUT_FILE` und `DB_PATH` an die lokale Datenablage an. `.env` wird nicht eingecheckt.
 
 | Variable | Bedeutung | Aktueller Standard |
 |---|---|---|
@@ -18,7 +18,7 @@ Die Laufzeitkonfiguration kommt aus Umgebungsvariablen und der `.env`-Datei. Das
 | `CONTENT_CONFIG_FILE` | YAML-Datei für Texte, Filter und Prompts | `./content_config.yaml` |
 | `OLLAMA_KEEP_ALIVE` | Wie lange Ollama Modelle geladen hält (`-1` = dauerhaft) | `-1` |
 | `NUMBER_OF_TURNS` | Maximale Gesprächshistorie in Turns | `5` |
-| `EMBEDDING_MODEL` | Embedding-Modell; Wechsel erfordert DB- **und** Zentroid-Rebuild | `nomic-embed-text` |
+| `EMBEDDING_MODEL` | Embedding-Modell; Wechsel erfordert DB- **und** Zentroid-Rebuild | `qwen3-embedding:latest` (Code-Default in `settings.py`: `nomic-embed-text`) |
 | `EMBEDDING_QUERY_INSTRUCTION` | Override für die Query-Task-Instruktion (Qwen3, asymmetrisches Retrieval). Nicht-leer = überschreibt die `content_config.yaml`; der Wert wird **nur** auf Query-Embeddings angewendet (KB-Embeddings uninstruiert → kein DB-Rebuild). Sonderwert `off` = erzwingt "aus" auch bei gesetztem YAML-Wert (für A/B-Arme). Leer = der `content_config.yaml`-Wert gilt (auch: aus). Änderung der **effektiven** Instruktion = Hard Signal → Eval-Cache-Rebuild | leer (YAML-Wert gilt, Standard dort: aus) |
 | `DB_PATH` | Persistenter Chroma-Speicher (Chroma-Ordner und Zentroiden) | `../data/chroma` |
 | `CHROMA_COLLECTION` | Name der persistenten Chroma-Collection | `faq-bot` |
