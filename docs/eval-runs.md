@@ -81,8 +81,8 @@ ein G1 ≤ R3.0 zeigt nur, dass die Kombi nichts bringt. Daher 2³-Faktorial —
 | ID | DM | Zentroiden | Instruktion | Profil + Tuning-Gruppen | Status |
 |----|----|-----------|-------------|--------------------------|--------|
 | R3.0 | 0 | 0 | 0 | — | **Eval 2026-12-01: f05 0.9321** (tp=107, fp=7, fn=11; Erwartung f05_at_rec 0.9298 — +1 Grenzfall, gutartig) |
-| R3.2 | ✔ | 0 | 0 | `R3.2` (+DM) | Struktur liegt, Warteschlange |
-| R3.1 | 0 | ✔ | 0 | `R3.1` (+Zentroiden) | Struktur liegt, Warteschlange |
+| R3.2 | ✔ | 0 | 0 | `R3.2` (+DM) | **Eval 2026-12-01 10:37: f05 0.9158** (tp=100, fp=7, fn=18, tn=13) — liegt UNTER R3.0 (0.9321), selbe fp-Zahl, mehr fn. Erste Lesart: laya trägt nichts → R3.0-vs-R3.2-Antwort tendenziell „verzichtbar" |
+| R3.1 | 0 | ✔ | 0 | `R3.1` (+Zentroiden) | **Eval 2026-12-01 10:37: f05 0.9363** (tp=97, fp=3, fn=21, tn=13; f05_at_rec exakt reproduziert) — über R3.0 (0.9321), deutlich weniger fp (3 vs 7) auf Kosten von Coverage (fn 21 vs 11). Erste Lesart: einziger Faktor mit positivem Signal |
 | R1.1s-b | 0 | 0 | ✔ DE | `R1.1s-b` | **PRIMÄR** — Deutsch hat Vorrang (Sprach-Abgleich Query/Prompt) |
 | R1.1s | 0 | 0 | ✔ EN | `R1.1s` (nur Intent+Keyword) | nur als zusätzlicher Vergleichsrun, wenn DE signal |
 | R3.5 | 0 | ✔ | ✔ EN | `R3.5` (+Zentroiden) | nach R1-Richtungsentscheid |
@@ -94,6 +94,10 @@ ein G1 ≤ R3.0 zeigt nur, dass die Kombi nichts bringt. Daher 2³-Faktorial —
 trägt überhaupt? **Stufe 2** (Kombis) nur mit den Faktoren, die Stufe 1
 gerechtfertigt hat; G2 als Referenz-Endpunkt, G1 als Zwischenschritt für
 den Layaway-Vergleich „mit laya vs. ohne".
+**Zwischenstand nach R3.2/R3.1 (2026-12-01)**: DM/laya negativ (0.9158 < 0.9321),
+Zentroiden positiv (0.9363 > 0.9321, fp 3 statt 7, aber fn 21 statt 11).
+Stufe 2 Kandidaten damit primär Zentroiden-basiert (R3.5, G2); R3.6 nur
+noch als dokumentarischer Vergleich, falls überhaupt.
 
 Je Arm der Ablauf wie gehabt: Tuning mit Profil-Overlay (`--mode tuning
 --profile <id> --trials 5000`) → empfohlene Werte (inkl.
