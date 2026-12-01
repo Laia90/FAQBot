@@ -82,13 +82,22 @@ embedding_query_instruction: ''
 # (kein DB-Rebuild — KB-Embeddings bleiben uninstruiert).
 # Solange dieser Schlüssel fehlt (oder leer bleibt), sind die Features AUS.
 #
-# EN-Startpunkte (abgeleitet aus den EN-DM-Prompts, für R7.0):
+# EN-Startpunkte (abgeleitet aus den EN-DM-Prompts):
 #
 # embedding_aspect_instructions:
 #   paraphrase: 'Which question is a structurally valid paraphrase of the user query?'
 #   information requirement: 'Which question shares the identical information requirement as the user query?'
 #   constraints: 'Which question shares the identical constraints as the user query?'
 #   intent: 'Which question shares the identical intent as the user query?'
+
+# R7.0: DE-Aspekt-Instruktionen aktiv (abgeleitet aus den DE-DM-Prompts,
+# im Stil der Query-Instruktion formuliert). DM ist im R7.0-Profil auf 0
+# gepinnt — diese Features ersetzen die DM-Calls durch Embed-Calls.
+embedding_aspect_instructions:
+  paraphrase: 'Finde die Frage, die eine inhaltlich gleichwertige Umschreibung der Nutzer-Frage ist'
+  information requirement: 'Finde die Frage, die dieselbe Information wie die Nutzer-Frage stellt'
+  constraints: 'Finde die Frage, die dieselben Randbedingungen wie die Nutzer-Frage hat'
+  intent: 'Finde die Frage, die dieselbe Absicht wie die Nutzer-Frage verfolgt'
 
 decision_model_prompt: 'Welche Kandidaten-Frage ist eine inhaltlich gleichwertige Umschreibung, die denselben Informationsbedarf, dieselben Randbedingungen und dieselbe Absicht wie die Nutzer-Frage hat?'
 alt: 'Welche dieser Fragen hat dieselbe Bedeutung wie die Nutzer-Frage?'

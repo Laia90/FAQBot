@@ -1,0 +1,7 @@
+# R7.0: Instruktions-Gruppe dazunehmen; DM/Zentroiden bleiben auf 0 gepinnt
+tune:
+  intent: true
+  keyword: true
+  decision_model: false
+  centroid: false
+  instruction: true
