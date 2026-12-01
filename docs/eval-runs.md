@@ -146,8 +146,8 @@ werden analytisch nachgerechnet.
 
 ## R6 — Kleinigkeiten / Rückstand
 
-- [ ] Frage-Mehrdeutigkeiten-Set erweitern? (großzügige Grenzfälle statt 138)
-- [ ] `wrong`-Verdict-Pseudoklassen im KPI-Report splitten (aktuell 0)
+- [ ] Frage-Mehrdeutigkeiten-Set erweitern? (großzügige Grenzfälle statt 138) — **erst NACH allen Vergleichsläufen**: einheitliches Dataset über die ganze Run-Reihe; Golden-Rows sind ein Hard Signal, eine Änderung entwertet die Vergleichsbasis
+- [x] ~~`wrong`-Verdict-Pseudoklassen im KPI-Report splitten~~ — **erledigt**: `overall_wrong_split` in `calculate_kpis` (`wrong_no_candidate` = Retrieval-Ursache, `wrong_ranked_out` = Reranking-Ursache, per `chroma_top_5`)
 - [x] ~~EN-DM-Prompts-Lauf~~ — **zurückgestellt/entwertet**: unter der neuen Fragestellung (hilft laya überhaupt?) erst nach dem Layering sinnvoll; ggf. rein dokumentarisch
 - [x] ~~`fragetyp`-Fix + Cosine/Instruktion-Code committen~~ — **erledigt** (c2bd266, 766b0c5; Zentroid-Rebuild gelaufen, Facette heißt `fragetyp`)
 
