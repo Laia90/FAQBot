@@ -6,7 +6,7 @@
     'use strict';
 
     const CONFIG = {
-        primaryPath: './dashboard-assets/metrics.json',
+        primaryPath: '/admin/eval/latest',
         fallbackPath: './dashboard-assets/kpis_latest.json',
         locale: 'de-DE'
     };
@@ -384,6 +384,13 @@
 
         try {
             const response = await fetch(dataPath);
+            if (response.status === 401 || response.status === 403) {
+                hide(stateLoading);
+                show(stateError);
+                el('stateError').textContent =
+                    'Admin-Zugang erforderlich — bitte im Portal anmelden.';
+                return;
+            }
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             
             const data = await response.json();
@@ -447,8 +454,108 @@
         }
     }
 
+    /* ============================================================
+       EVAL-RUNS (Run-DB-Vergleich)
+       ============================================================ */
+    const EVAL_KPI_KEYS = [
+        ['overall_f05', 'f05'],
+        ['overall_precision', 'Precision'],
+        ['overall_accuracy', 'Accuracy'],
+        ['overall_coverage_recall', 'Coverage'],
+        ['overall_correctness_recall', 'Correctness']
+    ];
+    const EVAL_COUNT_KEYS = [
+        ['tp', 'TP'], ['fp', 'FP'], ['fn', 'FN'],
+        ['wrong', 'Wr'], ['tn', 'TN']
+    ];
+
+    function fmtKpi(v) {
+        return (typeof v === 'number' && !Number.isNaN(v)) ? v.toFixed(4) : '-';
+    }
+
+    async function loadEvalRuns() {
+        const state = el('evalState');
+        const thead = el('evalTable')?.querySelector('thead');
+        const tbody = el('evalTable')?.querySelector('tbody');
+        if (!thead || !tbody) return;
+
+        const tag = el('evalTag')?.value.trim();
+        const params = new URLSearchParams({ limit: '20' });
+        if (tag) params.set('tag', tag);
+
+        state.textContent = 'Lade …';
+        try {
+            const response = await fetch(`/admin/eval/runs?${params}`);
+            if (response.status === 401 || response.status === 403) {
+                thead.replaceChildren();
+                tbody.replaceChildren();
+                state.textContent = 'Admin-Zugang erforderlich (im Portal anmelden).';
+                return;
+            }
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            const runs = data.runs || [];
+
+            if (!runs.length) {
+                thead.replaceChildren();
+                tbody.replaceChildren();
+                state.textContent = 'Keine Runs gefunden.';
+                return;
+            }
+
+            // Bestes f05 in der Auswahl hervorheben
+            let bestF05 = -1;
+            for (const run of runs) {
+                const v = run.kpi?.overall_f05;
+                if (typeof v === 'number' && v > bestF05) bestF05 = v;
+            }
+
+            const headCells = ['Zeit', 'Tag', ...EVAL_KPI_KEYS.map(k => k[1]),
+                ...EVAL_COUNT_KEYS.map(k => k[1]), 'Kollektion', 'Notiz'];
+            thead.replaceChildren();
+            const headRow = document.createElement('tr');
+            for (const h of headCells) {
+                const th = document.createElement('th');
+                th.textContent = h;
+                headRow.appendChild(th);
+            }
+            thead.appendChild(headRow);
+
+            tbody.replaceChildren();
+            for (const run of runs) {
+                const kpi = run.kpi || {};
+                const tr = document.createElement('tr');
+                if (kpi.overall_f05 === bestF05) tr.classList.add('eval-best');
+
+                const cells = [];
+                cells.push((run.started_at || '').slice(0, 19).replace('T', ' '));
+                cells.push(run.tag || '-');
+                for (const [key] of EVAL_KPI_KEYS) cells.push(fmtKpi(kpi[key]));
+                for (const [key] of EVAL_COUNT_KEYS) {
+                    cells.push(run[key] !== null && run[key] !== undefined ? String(run[key]) : '-');
+                }
+                cells.push(run.collection_name || '-');
+                cells.push(run.description || '-');
+                for (const value of cells) {
+                    const td = document.createElement('td');
+                    td.textContent = value;
+                    tr.appendChild(td);
+                }
+                tbody.appendChild(tr);
+            }
+            state.textContent = `${runs.length} Runs geladen.`;
+        } catch (error) {
+            state.textContent = `Fehler beim Laden: ${error.message}`;
+        }
+    }
+
     // Init
     document.addEventListener('DOMContentLoaded', loadDashboard);
     el('refreshBtn')?.addEventListener('click', () => window.location.reload());
+    el('evalReload')?.addEventListener('click', loadEvalRuns);
+    el('evalTag')?.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') loadEvalRuns();
+    });
+    document.addEventListener('DOMContentLoaded', loadEvalRuns);
 
 })();

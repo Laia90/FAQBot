@@ -1,12 +1,14 @@
 import logging
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 
 from app.auth.dependencies import require_roles
 from app.auth.identity import ROLE_ADMIN
 from app.services.update_service import UpdateService
+from app.services.eval_runs_service import EvalRunsService
 from app.tools.faq_health_check import FAQHealthCheckService
 from app.models.faq_health import FAQHealthCheckRequest, FAQHealthCheckReport
 from app.dependencies.db_update import get_update_service
+from app.dependencies.eval_runs import get_eval_runs_service
 from app.dependencies.faq_health_check import get_faq_health_check_service
 from app.config.settings import get_settings
 
@@ -20,6 +22,48 @@ router = APIRouter(
 @router.get("/health")
 async def health_check():
     return {"status": "ok"}
+
+
+@router.get("/eval/latest")
+async def eval_latest(
+    service: EvalRunsService = Depends(get_eval_runs_service),
+):
+    """Neuester KPI-Report aus der Run-DB (Datenquelle des Dashboards)."""
+    try:
+        report = service.fetch_latest_kpi_report()
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail="Eval-Run-DB nicht gefunden (../eval/output/runs.db).",
+        )
+    except Exception:
+        logger.exception("Eval-Run-DB-Lesezugriff fehlgeschlagen")
+        raise HTTPException(status_code=500, detail="Run-DB nicht lesbar.")
+    if report is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Noch kein KPI-Report in der Run-DB (--mode kpis laufen lassen).",
+        )
+    return report
+
+
+@router.get("/eval/runs")
+async def eval_runs(
+    tag: str | None = Query(default=None, description="Profil-Tag-Filter (LIKE)"),
+    limit: int = Query(default=20, ge=1, le=100),
+    service: EvalRunsService = Depends(get_eval_runs_service),
+):
+    """Quality-Runs aus der Eval-Run-DB (read-only, für das Dashboard)."""
+    try:
+        return {"runs": service.fetch_quality_runs(tag=tag, limit=limit)}
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail="Eval-Run-DB nicht gefunden (../eval/output/runs.db).",
+        )
+    except Exception:
+        logger.exception("Eval-Run-DB-Lesezugriff fehlgeschlagen")
+        raise HTTPException(status_code=500, detail="Run-DB nicht lesbar.")
 
 
 @router.post("/update-db")

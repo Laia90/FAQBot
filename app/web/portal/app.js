@@ -169,6 +169,13 @@ async function refreshUserArea() {
     logout.href = "/auth/logout";
     logout.textContent = "Abmelden";
     userArea.append(chip, logout);
+    if ((currentUser.roles || []).includes("admin")) {
+      const dashboard = document.createElement("a");
+      dashboard.className = "user-action user-action-dashboard";
+      dashboard.href = "/dashboard";
+      dashboard.textContent = "Dashboard";
+      userArea.prepend(dashboard);
+    }
   } else if ((currentUser.backend || "") !== "off") {
     const login = document.createElement("a");
     login.className = "user-action";

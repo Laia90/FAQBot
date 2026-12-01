@@ -58,6 +58,26 @@
                 </section>
             </div>
 
+            <!-- ===== EVAL-RUNS ===== -->
+            <section class="card" id="cardEval" aria-labelledby="hEval">
+                <div class="card-head">
+                    <span class="eyebrow eyebrow-quality">Evaluation</span>
+                    <h2 id="hEval">Eval-Runs</h2>
+                    <p class="card-sub">Quality-Läufe aus der Run-DB — zuletzt zuerst, KPIs zum Vergleich</p>
+                </div>
+                <div class="eval-controls">
+                    <input type="text" id="evalTag" class="eval-input" placeholder="Profil-Tag filtern (z. B. R3.0)">
+                    <button class="btn" id="evalReload" type="button">Vergleichen</button>
+                    <span class="eval-state" id="evalState"></span>
+                </div>
+                <div class="eval-table-wrap">
+                    <table class="eval-table" id="evalTable">
+                        <thead></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
             <!-- ===== DIAGNOSE ===== -->
             <details class="card details diag-card" id="diagCard">
                 <summary>

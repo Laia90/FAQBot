@@ -770,3 +770,61 @@ body {
         grid-template-columns: 1fr;
     }
 }
+/* ============================================================
+   EVAL-RUNS
+   ============================================================ */
+.eval-controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+
+.eval-input {
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font: inherit;
+    font-size: 0.875rem;
+    min-width: 220px;
+}
+
+.eval-state {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+}
+
+.eval-table-wrap {
+    overflow-x: auto;
+}
+
+.eval-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8125rem;
+}
+
+.eval-table th {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 2px solid var(--border);
+    color: var(--text-muted);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.eval-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+}
+
+.eval-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.eval-table tbody tr.eval-best td {
+    background: var(--success-bg);
+    font-weight: 700;
+}
