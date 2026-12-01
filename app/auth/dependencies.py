@@ -14,10 +14,16 @@ from fastapi import Depends, HTTPException, Request
 
 from app.auth.identity import Identity
 from app.auth.provider import get_identity_provider
+from app.auth.session import load_identity
 
 
 async def current_identity(request: Request) -> Identity:
-    """Löst den Request zum IdentityProvider des konfigurierten Backends auf."""
+    """Session-Identity (Portal-Login) hat Vorrang, sonst Backend-Provider."""
+    session = request.scope.get("session")
+    if session:
+        identity = load_identity(session)
+        if identity is not None:
+            return identity
     provider = get_identity_provider()
     return await provider.authenticate(request)
 

@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
 
 from fastapi import Request
 from app.middleware.logging import logging_middleware
@@ -15,6 +16,7 @@ from app.config.logging import configure_logging
 from app.exceptions.handlers import register_exception_handlers
 from app.api.teams import router as teams_router
 from app.api.admin import router as admin_router
+from app.auth.routes import router as auth_router
 
 # Configure logging and load application settings
 configure_logging()
@@ -62,6 +64,14 @@ async def dashboard():
 
 
 # Register middleware and exception handlers
+_session_secret = settings.AUTH_SESSION_SECRET
+if not _session_secret:
+    # Dev-Fallback: zufälliger Schlüssel je Prozessstart (Sessions nicht
+    # persistent — für Produktion AUTH_SESSION_SECRET setzen).
+    import secrets as _secrets
+
+    _session_secret = _secrets.token_urlsafe(48)
+app.add_middleware(SessionMiddleware, secret_key=_session_secret, same_site="lax")
 app.middleware("http")(logging_middleware)
 app.middleware("http")(profiler.profile)
 register_exception_handlers(app)
@@ -70,3 +80,4 @@ register_exception_handlers(app)
 app.include_router(chat_router)
 app.include_router(teams_router)
 app.include_router(admin_router)
+app.include_router(auth_router)

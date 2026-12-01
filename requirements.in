@@ -9,5 +9,9 @@ pydantic==2.13.4
 pydantic-settings==2.14.2
 PyYAML==6.0.3
 python-dotenv==1.2.2
+# Session-Signatur (starlette SessionMiddleware, Auth-Phase 2)
+itsdangerous==2.2.0
+# Form-Parsing (Login-Formular, Auth-Phase 2)
+python-multipart==0.0.34
 uvicorn[standard]==0.51.0
 optuna==5.0.0

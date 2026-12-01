@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     AZURE_CLIENT_ID: str = ""
     AZURE_CLIENT_SECRET: str = ""
     AZURE_REDIRECT_URI: str = ""
+    # Signatur-Schlüssel der Session-Cookies (Portal-Login). Leer = zufällig
+    # pro Prozessstart (Sessions überleben dann keinen Neustart — Dev ok,
+    # für Produktion setzen).
+    AUTH_SESSION_SECRET: str = ""
 
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "gemma:2b"

@@ -89,3 +89,61 @@ def test_oidc_backend_not_yet_implemented(client, auth_backend):
     auth_backend("oidc")
     response = client.get("/admin/health")
     assert response.status_code == 500
+
+
+# --------------------------------------------------- Session (Portal-Login)
+
+@pytest.fixture()
+def session_client():
+    from starlette.middleware.sessions import SessionMiddleware
+
+    app = FastAPI()
+    app.add_middleware(SessionMiddleware, secret_key="test-secret", same_site="lax")
+    app.include_router(admin_router)
+    app.include_router(chat_router)
+    from app.auth.routes import router as auth_router
+
+    app.include_router(auth_router)
+    return TestClient(app, raise_server_exceptions=False, follow_redirects=False)
+
+
+def test_mock_login_sets_session_and_grants_roles(session_client, auth_backend):
+    auth_backend("mock")
+    page = session_client.get("/login")
+    assert page.status_code == 200
+
+    login = session_client.post(
+        "/auth/login", data={"name": "Tester", "roles": ["chat", "admin"]}
+    )
+    assert login.status_code == 303
+
+    who = session_client.get("/auth/whoami").json()
+    assert who["authenticated"] is True
+    assert who["principal"] == "Tester"
+    assert sorted(who["roles"]) == ["admin", "chat"]
+
+    # Session-Identity erfüllt require_roles — ohne Mock-Header.
+    assert session_client.get("/admin/health").status_code == 200
+
+
+def test_mock_logout_clears_session(session_client, auth_backend):
+    auth_backend("mock")
+    session_client.post("/auth/login", data={"name": "Tester", "roles": ["admin"]})
+    assert session_client.get("/admin/health").status_code == 200
+
+    session_client.get("/auth/logout")
+    assert session_client.get("/auth/whoami").json()["authenticated"] is False
+    assert session_client.get("/admin/health").status_code == 401
+
+
+def test_session_chat_role_is_rejected_on_admin(session_client, auth_backend):
+    auth_backend("mock")
+    session_client.post("/auth/login", data={"name": "Kollegin", "roles": ["chat"]})
+    assert session_client.get("/admin/health").status_code == 403
+
+
+def test_off_backend_login_redirects_home(session_client, auth_backend):
+    auth_backend("off")
+    response = session_client.get("/login", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"

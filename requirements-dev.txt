@@ -10,6 +10,8 @@ aiohttp==3.14.3
     # via kubernetes
 aiosignal==1.4.0
     # via aiohttp
+alembic==1.20.1
+    # via optuna
 annotated-doc==0.0.5
     # via
     #   fastapi
@@ -50,9 +52,12 @@ click==8.5.0
 colorama==0.4.6
     # via
     #   build
+    #   colorlog
     #   pytest
     #   tqdm
     #   typer
+colorlog==6.12.0
+    # via optuna
 coverage[toml]==7.16.2
     # via pytest-cov
 durationpy==0.11
@@ -103,14 +108,20 @@ importlib-resources==7.1.0
     # via chromadb
 iniconfig==2.3.0
     # via pytest
+itsdangerous==2.2.0
+    # via -r requirements.in
 jsonschema==4.26.0
     # via chromadb
 jsonschema-specifications==2025.9.1
     # via jsonschema
 kubernetes==36.0.3
     # via chromadb
+mako==1.4.3
+    # via alembic
 markdown-it-py==4.2.0
     # via rich
+markupsafe==3.0.4
+    # via mako
 mdurl==0.1.2
     # via markdown-it-py
 mmh3==5.3.0
@@ -123,6 +134,7 @@ numpy==2.5.3
     # via
     #   chromadb
     #   onnxruntime
+    #   optuna
     #   pandas
 oauthlib==4.0.0
     # via requests-oauthlib
@@ -153,6 +165,8 @@ opentelemetry-sdk==1.45.0
     #   opentelemetry-exporter-otlp-proto-grpc
 opentelemetry-semantic-conventions==0.66b0
     # via opentelemetry-sdk
+optuna==5.0.0
+    # via -r requirements.in
 orjson==3.12.0
     # via chromadb
 overrides==7.7.0
@@ -162,6 +176,7 @@ packaging==26.3
     #   build
     #   huggingface-hub
     #   onnxruntime
+    #   optuna
     #   pytest
     #   wheel
 pandas==3.0.5
@@ -226,12 +241,15 @@ python-dotenv==1.2.2
     #   -r requirements.in
     #   pydantic-settings
     #   uvicorn
+python-multipart==0.0.34
+    # via -r requirements.in
 pyyaml==6.0.3
     # via
     #   -r requirements.in
     #   chromadb
     #   huggingface-hub
     #   kubernetes
+    #   optuna
     #   uvicorn
 referencing==0.37.0
     # via
@@ -258,6 +276,10 @@ six==1.17.0
     # via
     #   kubernetes
     #   python-dateutil
+sqlalchemy==2.1.9
+    # via
+    #   alembic
+    #   optuna
 starlette==1.7.0
     # via fastapi
 tenacity==9.1.4
@@ -268,10 +290,12 @@ tqdm==4.70.1
     # via
     #   chromadb
     #   huggingface-hub
+    #   optuna
 typer==0.27.2
     # via chromadb
 typing-extensions==4.16.0
     # via
+    #   alembic
     #   anyio
     #   chromadb
     #   fastapi
@@ -283,6 +307,7 @@ typing-extensions==4.16.0
     #   opentelemetry-semantic-conventions
     #   pydantic
     #   pydantic-core
+    #   sqlalchemy
     #   typing-inspection
 typing-inspection==0.4.4
     # via

@@ -108,3 +108,8 @@ h1 span { color: #738078; font-weight: 400; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+/* ---- User-Bereich (Auth) ---- */
+.user-area { display: flex; align-items: center; gap: 10px; }
+.user-chip { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--green-soft); color: var(--green-dark); font-size: 12px; font-weight: 600; }
+.user-action { color: var(--muted); font-size: 12px; text-decoration: none; }
+.user-action:hover { color: var(--ink); text-decoration: underline; }

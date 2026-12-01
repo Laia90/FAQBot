@@ -8,6 +8,9 @@ const conversationList = document.querySelector("#conversation-list");
 const sidebar = document.querySelector("#sidebar");
 const mobileMenu = document.querySelector("#mobile-menu");
 const mobileScrim = document.querySelector("#mobile-scrim");
+const userArea = document.querySelector("#user-area");
+
+let currentUser = null;
 
 let conversations = [];
 let activeId = null;
@@ -124,6 +127,9 @@ async function sendMessage(text) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ conversation_id: conversation.id, message: question }),
     });
+    if (response.status === 401) {
+      throw new Error("Für den Chat musst du angemeldet sein.");
+    }
     if (!response.ok) throw new Error(`Die Anfrage konnte nicht verarbeitet werden (${response.status}).`);
     const data = await response.json();
     if (typeof data.answer !== "string") throw new Error("Die Antwort des Servers hatte ein unerwartetes Format.");
@@ -132,13 +138,43 @@ async function sendMessage(text) {
     render();
   } catch (error) {
     messages.lastElementChild?.remove();
-    errorMessage.textContent = `${error.message || "Der Chat ist gerade nicht erreichbar."} Bitte versuche es erneut.`;
+    const loginHint = error.message.includes("angemeldet")
+      ? ' <a href="/login">Jetzt anmelden</a>'
+      : "";
+    errorMessage.innerHTML = `${error.message || "Der Chat ist gerade nicht erreichbar."} Bitte versuche es erneut.${loginHint}`;
     errorMessage.hidden = false;
   } finally {
     isSending = false;
     sendButton.disabled = false;
     input.disabled = false;
     input.focus();
+  }
+}
+
+async function refreshUserArea() {
+  try {
+    const response = await fetch("/auth/whoami");
+    currentUser = await response.json();
+  } catch {
+    currentUser = { authenticated: false };
+  }
+  userArea.replaceChildren();
+  if (currentUser.authenticated) {
+    const chip = document.createElement("span");
+    chip.className = "user-chip";
+    chip.title = (currentUser.roles || []).join(", ");
+    chip.textContent = currentUser.display_name || currentUser.principal;
+    const logout = document.createElement("a");
+    logout.className = "user-action";
+    logout.href = "/auth/logout";
+    logout.textContent = "Abmelden";
+    userArea.append(chip, logout);
+  } else if ((currentUser.backend || "") !== "off") {
+    const login = document.createElement("a");
+    login.className = "user-action";
+    login.href = "/login";
+    login.textContent = "Anmelden";
+    userArea.append(login);
   }
 }
 
@@ -187,3 +223,4 @@ document.addEventListener("keydown", (event) => {
 });
 
 render();
+refreshUserArea();
