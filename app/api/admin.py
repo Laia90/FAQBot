@@ -1,6 +1,8 @@
 import logging
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
+from app.auth.dependencies import require_roles
+from app.auth.identity import ROLE_ADMIN
 from app.services.update_service import UpdateService
 from app.tools.faq_health_check import FAQHealthCheckService
 from app.models.faq_health import FAQHealthCheckRequest, FAQHealthCheckReport
@@ -10,7 +12,9 @@ from app.config.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/admin", tags=["Admin"])
+router = APIRouter(
+    prefix="/admin", tags=["Admin"], dependencies=[Depends(require_roles(ROLE_ADMIN))]
+)
 
 
 @router.get("/health")

@@ -1,13 +1,15 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
+from app.auth.dependencies import require_roles
+from app.auth.identity import ROLE_ADMIN, ROLE_CHAT
 from app.dependencies.chat import get_chat_service
 from app.dependencies.quick_chat import get_quick_chat_service
 from app.models.chat import ChatRequest, ChatResponse
 from app.services.chat_service import ChatService
 from app.services.quick_chat_service import QuickChatService
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_roles(ROLE_CHAT, ROLE_ADMIN))])
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(

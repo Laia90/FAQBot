@@ -15,6 +15,17 @@ class Settings(BaseSettings):
     # zusätzlich, wenn der Quellcode sich bei gleicher Version geändert hat.
     app_version: str = "0.2.0"
 
+    # Rollenbasierte Authentifizierung. Backend: off (Dev/Eval-Bypass, volle
+    # Rollen) | mock (X-Mock-Identity-Header, Tests) | oidc (Entra, Adapter
+    # folgt) | ldap (AD-Bind, Adapter folgt). Router hängen nur an
+    # require_roles — ein Backendwechsel ist reine Konfiguration.
+    AUTH_BACKEND: str = "off"
+    # Entra/OIDC-Konfiguration — nur relevant bei AUTH_BACKEND=oidc.
+    AZURE_TENANT_ID: str = ""
+    AZURE_CLIENT_ID: str = ""
+    AZURE_CLIENT_SECRET: str = ""
+    AZURE_REDIRECT_URI: str = ""
+
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "gemma:2b"
     ollama_num_threads: str = "4"
