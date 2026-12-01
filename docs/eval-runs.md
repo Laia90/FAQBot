@@ -83,7 +83,7 @@ ein G1 ≤ R3.0 zeigt nur, dass die Kombi nichts bringt. Daher 2³-Faktorial —
 | R3.0 | 0 | 0 | 0 | — | **Eval 2026-12-01: f05 0.9321** (tp=107, fp=7, fn=11; Erwartung f05_at_rec 0.9298 — +1 Grenzfall, gutartig) |
 | R3.2 | ✔ | 0 | 0 | `R3.2` (+DM) | **Eval 2026-12-01 10:37: f05 0.9158** (tp=100, fp=7, fn=18, tn=13) — liegt UNTER R3.0 (0.9321), selbe fp-Zahl, mehr fn. Erste Lesart: laya trägt nichts → R3.0-vs-R3.2-Antwort tendenziell „verzichtbar" |
 | R3.1 | 0 | ✔ | 0 | `R3.1` (+Zentroiden) | **Eval 2026-12-01 10:37: f05 0.9363** (tp=97, fp=3, fn=21, tn=13; f05_at_rec exakt reproduziert) — über R3.0 (0.9321), deutlich weniger fp (3 vs 7) auf Kosten von Coverage (fn 21 vs 11). Erste Lesart: einziger Faktor mit positivem Signal |
-| R1.1s-b | 0 | 0 | ✔ DE | `R1.1s-b` | **PRIMÄR** — Deutsch hat Vorrang (Sprach-Abgleich Query/Prompt) |
+| R1.1s-b | 0 | 0 | ✔ DE | `R1.1s-b` | **Eval 2026-12-01 11:14: f05 0.9298** (tp=106, fp=7, fn=12, tn=13; f05_at_rec exakt reproduziert) — praktisch auf R3.0-Niveau (0.9321), kein positives Signal. Ein 11:11er Erst-Eval war invalid (.env-Threshold ohne Profil-Override, Gate 0 %) — aus der Run-DB entfernt; Lektion: **RAG_MIN_SCORE/_GAP gehören immer sofort ins Profil, Kette Tuning→Eval ohne manuellen Schritt vermeiden** |
 | R1.1s | 0 | 0 | ✔ EN | `R1.1s` (nur Intent+Keyword) | nur als zusätzlicher Vergleichsrun, wenn DE signal |
 | R3.5 | 0 | ✔ | ✔ EN | `R3.5` (+Zentroiden) | nach R1-Richtungsentscheid |
 | R3.6 | ✔ | 0 | ✔ EN | `R3.6` (+DM) | nach R1-Richtungsentscheid |
@@ -94,10 +94,13 @@ ein G1 ≤ R3.0 zeigt nur, dass die Kombi nichts bringt. Daher 2³-Faktorial —
 trägt überhaupt? **Stufe 2** (Kombis) nur mit den Faktoren, die Stufe 1
 gerechtfertigt hat; G2 als Referenz-Endpunkt, G1 als Zwischenschritt für
 den Layaway-Vergleich „mit laya vs. ohne".
-**Zwischenstand nach R3.2/R3.1 (2026-12-01)**: DM/laya negativ (0.9158 < 0.9321),
-Zentroiden positiv (0.9363 > 0.9321, fp 3 statt 7, aber fn 21 statt 11).
-Stufe 2 Kandidaten damit primär Zentroiden-basiert (R3.5, G2); R3.6 nur
-noch als dokumentarischer Vergleich, falls überhaupt.
+**Zwischenstand nach R3.2/R3.1/R1.1s-b (2026-12-01)**: DM/laya negativ
+(0.9158 < 0.9321), Zentroiden positiv (0.9363 > 0.9321, fp 3 statt 7,
+aber fn 21 statt 11), Einzel-Instruktion DE neutral (0.9298 ≈ 0.9321, kein
+Signal → R1.1s EN entwertet, kein Folgelauf). Stufe 2 Kandidaten damit
+primär Zentroiden-basiert (R3.5, G2); R3.6 nur noch als dokumentarischer
+Vergleich, falls überhaupt. Der eigentliche Instruktionstest ist R7.0
+(Aspekt-Instruktions-Features statt Retrieval-Einzelinstruktion).
 
 Je Arm der Ablauf wie gehabt: Tuning mit Profil-Overlay (`--mode tuning
 --profile <id> --trials 5000`) → empfohlene Werte (inkl.
