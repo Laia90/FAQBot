@@ -65,6 +65,10 @@ NORMALIZATION_CANDIDATES = [2, 4, 6, 8, 10]
 HARD_INVALIDATION_KEYS = (
     "embedding_model",
     "chroma_collection",
+    # Das DM-Modell selbst (z. B. laya vs. laya:322m-multilingual-bf16)
+    # erzeugt die DM-Rohurteile — ein Modellwechsel macht die gecachten
+    # dm-Scores wertlos.
+    "decision_model",
     "decision_model_prompts",
     "centroid_facet_names",
     "centroid_dm_prompts",
@@ -433,6 +437,9 @@ def weights_snapshot() -> dict:
         "kw_weight": settings.KEYWORD_WEIGHT,
         "normalization": int(settings.KEYWORD_MATCH_NORMALIZATION),
         "dm_weights": list(settings.DECISION_MODEL_WEIGHTS),
+        # Das DM-Modell (Hard Signal): laya vs. laya:322m-multilingual-bf16
+        # liefern unterschiedliche Rohurteile — Modellwechsel = Cache-Rebuild.
+        "decision_model": settings.DECISION_MODEL,
         # Reihenfolge der Prompts = Spaltenreihenfolge der dm-Matrix.
         "decision_model_prompts": list(content.decision_model_prompts),
         "centroid_facet_weights": list(settings.CENTROID_FACET_WEIGHTS),
@@ -631,6 +638,13 @@ def _cache_from_payload(
     snapshot = data.get("weights_snapshot")
     if not snapshot:
         return None, None, "cache has no weights snapshot."
+    snapshot = dict(snapshot)
+    if "decision_model" not in snapshot:
+        # Legacy-Toleranz: Snapshots vor dem decision_model-Feld wurden
+        # zwangsläufig mit dem Default ("laya", dem einzigen bis dahin
+        # genutzten DM-Modell) gebaut — so bleiben alte Caches brauchbar,
+        # ein echter Modellwechsel invalide weiterhin.
+        snapshot["decision_model"] = "laya"
 
     missing_keys = [key for key in HARD_INVALIDATION_KEYS if key not in snapshot]
     if missing_keys:
