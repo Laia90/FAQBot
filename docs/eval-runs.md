@@ -85,7 +85,7 @@ ein G1 ≤ R3.0 zeigt nur, dass die Kombi nichts bringt. Daher 2³-Faktorial —
 | R3.1 | 0 | ✔ | 0 | `R3.1` (+Zentroiden) | **Eval 2026-12-01 10:37: f05 0.9363** (tp=97, fp=3, fn=21, tn=13; f05_at_rec exakt reproduziert) — über R3.0 (0.9321), deutlich weniger fp (3 vs 7) auf Kosten von Coverage (fn 21 vs 11). Erste Lesart: einziger Faktor mit positivem Signal |
 | R1.1s-b | 0 | 0 | ✔ DE | `R1.1s-b` | **Eval 2026-12-01 11:14: f05 0.9298** (tp=106, fp=7, fn=12, tn=13; f05_at_rec exakt reproduziert) — praktisch auf R3.0-Niveau (0.9321), kein positives Signal. Ein 11:11er Erst-Eval war invalid (.env-Threshold ohne Profil-Override, Gate 0 %) — aus der Run-DB entfernt; Lektion: **RAG_MIN_SCORE/_GAP gehören immer sofort ins Profil, Kette Tuning→Eval ohne manuellen Schritt vermeiden** |
 | R1.1s | 0 | 0 | ✔ EN | `R1.1s` (nur Intent+Keyword) | **Eval 2026-12-01: f05 0.9298** — SICHERHEITSLAUF nachgeholt trotz entwertetem Signal: **bit-identisch zu R1.1s-b** (DE), Instruktion damit auch auf EN neutral bestätigt |
-| R3.2m | ✔ (multilingual-laya) | 0 | 0 | `R3.2m` (+DM) | **vorbereitet, nicht gestartet** — `laya:322m-multilingual-bf16` (bereits feingetunt) statt Basis-laya; Frage: schlägt das Feintuning die fehlende DM-Tauglichkeit der Basis? Vermutete Schwäche: vermutlich langsamer als laya. Profil + Tuning-Gruppen liegen; Voraussetzung erfüllt: Cache-Signatur trägt jetzt `decision_model` (Modellwechsel = Hard Signal, Legacy-Caches bleiben via Default-Toleranz gültig) |
+| R3.2m | ✔ (multilingual-laya) | 0 | 0 | `R3.2m` (+DM) | **Eval 2026-12-01 14:54: f05 0.895** (gate-accept 85/138, precision 96.5 %, Coverage 69.5 %; Erwartung aus Tuning 0.898 — ±1 Grenzfall, gutartig) — liegt UNTER R3.2 (0.9158) und R3.0 (0.9321): auch das feingetunte multilingual-laya rettet den DM-Beitrag nicht, Tuner kaufte Präzision mit massiver Coverage (MIN_SCORE 2.76, GAP 1.36). **DM-Frage damit entschieden: laya trägt in keiner Variante — beide DM-Arme entwertet** |
 | R3.5 | 0 | ✔ | ✔ EN | `R3.5` (+Zentroiden) | nach R1-Richtungsentscheid |
 | R3.6 | ✔ | 0 | ✔ EN | `R3.6` (+DM) | nach R1-Richtungsentscheid |
 | G1 | ✔ | ✔ | 0 | `G1` (+alles) | alter Layering-Arm |
@@ -103,6 +103,11 @@ Retrieval-Layer bestätigt nutzlos. Stufe 2 Kandidaten damit
 primär Zentroiden-basiert (R3.5, G2); R3.6 nur noch als dokumentarischer
 Vergleich, falls überhaupt. Der eigentliche Instruktionstest ist R7.0
 (Aspekt-Instruktions-Features statt Retrieval-Einzelinstruktion).
+**R3.2m-Nachtrag (2026-12-01)**: auch das feingetunte
+`laya:322m-multilingual-bf16` liegt unter Baseline (0.895 < 0.9321) —
+die DM/laya-Frage ist mit „verzichtbar in jeder Variante" beantwortet;
+Stufe 2 konzentriert sich auf Zentroiden (R3.5, G2), Latenz-/Kostenarm
+R3.4 entfällt damit weitgehend.
 Offene DM-Frage verlagert auf **R3.2m** (feingetunter multilingual-laya).
 
 Je Arm der Ablauf wie gehabt: Tuning mit Profil-Overlay (`--mode tuning
