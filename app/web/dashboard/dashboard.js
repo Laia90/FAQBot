@@ -380,77 +380,87 @@
         if (app) app.hidden = true;
 
         const urlParams = new URLSearchParams(window.location.search);
-        const dataPath = urlParams.get('data') || CONFIG.primaryPath;
+        // Kandidaten in Reihenfolge: URL-Override, Produktions-Konfiguration,
+        // neuester KPI-Report, statischer Fallback.
+        const candidates = urlParams.get('data')
+            ? [urlParams.get('data')]
+            : ['/admin/eval/production', '/admin/eval/latest', CONFIG.fallbackPath];
 
-        try {
-            const response = await fetch(dataPath);
-            if (response.status === 401 || response.status === 403) {
-                hide(stateLoading);
-                show(stateError);
-                el('stateError').textContent =
-                    'Admin-Zugang erforderlich — bitte im Portal anmelden.';
-                return;
+        let data = null;
+        let sourceLabel = '';
+        for (const dataPath of candidates) {
+            try {
+                const response = await fetch(dataPath);
+                if (response.status === 401 || response.status === 403) {
+                    hide(stateLoading);
+                    show(stateError);
+                    el('stateError').textContent =
+                        'Admin-Zugang erforderlich — bitte im Portal anmelden.';
+                    return;
+                }
+                if (!response.ok) continue; // 404 etc.: nächsten Kandidaten
+                data = await response.json();
+                if (dataPath === '/admin/eval/production') {
+                    sourceLabel = 'Produktions-Konfiguration';
+                } else if (dataPath === '/admin/eval/latest') {
+                    sourceLabel = 'neuester Eval-Run';
+                } else {
+                    sourceLabel = 'Datei (Fallback)';
+                }
+                break;
+            } catch (error) {
+                console.error('Dashboard error:', error, dataPath);
             }
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            
-            const data = await response.json();
-            
-            renderVerdict(data);
-            renderQuality(data);
-            renderOperations(data);
-            renderLocalization(data);
-            renderCoverage(data);
-            renderPipeline(data);
-            renderProblemAreas(data);
-            renderKBHealth(data);
-            renderTechnical(data);
+        }
 
-            // Metadata
-            const runId = data.run_id || '-';
-            const genAt = fmtDate(data.generated_at || new Date().toISOString());
-            text('meta', `Run ID: ${runId} • Generated: ${genAt}`);
-            text('footMeta', `Generated: ${genAt} • Run ID: ${runId}`);
-
+        if (data) {
+            renderAll(data, sourceLabel);
             hide(stateLoading);
             show(app);
+            return;
+        }
 
-        } catch (error) {
-            console.error('Dashboard error:', error);
-            
-            // Fallback versuchen
-            if (dataPath !== CONFIG.fallbackPath) {
-                try {
-                    const retry = await fetch(CONFIG.fallbackPath);
-                    if (retry.ok) {
-                        const data = await retry.json();
+        hide(stateLoading);
+        show(stateError);
+        el('stateError').textContent = '❌ Keine Metriken gefunden (Eval-DB oder Fallback-Datei).';
+    }
 
-                        renderVerdict(data);
-                        renderQuality(data);
-                        renderOperations(data);
-                        renderLocalization(data);
-                        renderCoverage(data);
-                        renderPipeline(data);
-                        renderProblemAreas(data);
-                        renderKBHealth(data);
-                        renderTechnical(data);
+    function renderAll(data, sourceLabel) {
+        renderVerdict(data);
+        renderQuality(data);
+        renderOperations(data);
+        renderLocalization(data);
+        renderCoverage(data);
+        renderPipeline(data);
+        renderProblemAreas(data);
+        renderKBHealth(data);
+        renderTechnical(data);
 
-                        const runId = data.run_id || '-';
-                        const genAt = fmtDate(data.generated_at || new Date().toISOString());
-                        text('meta', `Run ID: ${runId} • Generated: ${genAt} (Fallback)`);
-                        text('footMeta', `Generated: ${genAt} • Run ID: ${runId} (Fallback)`);
+        // Metadata
+        const runId = data.run_id || '-';
+        const genAt = fmtDate(data.generated_at || new Date().toISOString());
+        const suffix = sourceLabel ? ` • ${sourceLabel}` : '';
+        text('meta', `Run ID: ${runId} • Generated: ${genAt}${suffix}`);
+        text('footMeta', `Generated: ${genAt} • Run ID: ${runId}${suffix}`);
+    }
 
-                        hide(stateLoading);
-                        show(app);
-                        return;
-                    }
-                } catch (fallbackError) {
-                    console.error('Fallback error:', fallbackError);
-                }
+    async function selectRun(runId) {
+        const state = el('evalState');
+        try {
+            const response = await fetch(`/admin/eval/report/${encodeURIComponent(runId)}`);
+            if (!response.ok) {
+                state.textContent = response.status === 404
+                    ? 'Kein KPI-Report zu diesem Run gefunden (± 2 Minuten).'
+                    : `Fehler beim Laden: HTTP ${response.status}`;
+                return;
             }
-
-            hide(stateLoading);
-            show(stateError);
-            el('stateError').textContent = `❌ Fehler beim Laden: ${error.message}`;
+            const data = await response.json();
+            renderAll(data, 'Run aus Tabelle gewählt');
+            document.querySelectorAll('#evalTable tbody tr').forEach((tr) => {
+                tr.classList.toggle('eval-selected', tr.dataset.runId === runId);
+            });
+        } catch (error) {
+            state.textContent = `Fehler beim Laden: ${error.message}`;
         }
     }
 
@@ -525,11 +535,14 @@
             for (const run of runs) {
                 const kpi = run.kpi || {};
                 const tr = document.createElement('tr');
+                tr.dataset.runId = run.run_id;
+                tr.title = 'Klicken, um diesen Run anzuzeigen';
+                if (run.production) tr.classList.add('eval-production');
                 if (kpi.overall_f05 === bestF05) tr.classList.add('eval-best');
 
                 const cells = [];
                 cells.push((run.started_at || '').slice(0, 19).replace('T', ' '));
-                cells.push(run.tag || '-');
+                cells.push((run.tag || '-') + (run.production ? '  ★ Produktion' : ''));
                 for (const [key] of EVAL_KPI_KEYS) cells.push(fmtKpi(kpi[key]));
                 for (const [key] of EVAL_COUNT_KEYS) {
                     cells.push(run[key] !== null && run[key] !== undefined ? String(run[key]) : '-');
@@ -541,6 +554,7 @@
                     td.textContent = value;
                     tr.appendChild(td);
                 }
+                tr.addEventListener('click', () => selectRun(run.run_id));
                 tbody.appendChild(tr);
             }
             state.textContent = `${runs.length} Runs geladen.`;

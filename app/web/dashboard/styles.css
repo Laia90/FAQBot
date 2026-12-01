@@ -828,3 +828,20 @@ body {
     background: var(--success-bg);
     font-weight: 700;
 }
+
+.eval-table tbody tr {
+    cursor: pointer;
+}
+
+.eval-table tbody tr:hover td {
+    background: var(--bg);
+}
+
+.eval-table tbody tr.eval-selected td {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+}
+
+.eval-table tbody tr.eval-production td:first-child {
+    border-left: 3px solid var(--success);
+}

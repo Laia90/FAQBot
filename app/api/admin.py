@@ -47,6 +47,56 @@ async def eval_latest(
     return report
 
 
+@router.get("/eval/production")
+async def eval_production(
+    service: EvalRunsService = Depends(get_eval_runs_service),
+):
+    """KPI-Report des Runs, dessen Gewichte der aktuellen Produktions-
+    Konfiguration entsprechen (Default-Ansicht des Dashboards)."""
+    try:
+        run_id = service.production_run_id()
+        report = service.fetch_run_report(run_id) if run_id else None
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail="Eval-Run-DB nicht gefunden (../eval/output/runs.db).",
+        )
+    except Exception:
+        logger.exception("Eval-Run-DB-Lesezugriff fehlgeschlagen")
+        raise HTTPException(status_code=500, detail="Run-DB nicht lesbar.")
+    if report is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Kein Run mit der aktuellen Produktions-Konfiguration in der "
+                   "Run-DB (eval nach der letzten .env-Änderung laufen lassen).",
+        )
+    return report
+
+
+@router.get("/eval/report/{run_id}")
+async def eval_report(
+    run_id: str,
+    service: EvalRunsService = Depends(get_eval_runs_service),
+):
+    """KPI-Report zu einem konkreten Run (Dashboard-Klick in der Run-Tabelle)."""
+    try:
+        report = service.fetch_run_report(run_id)
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail="Eval-Run-DB nicht gefunden (../eval/output/runs.db).",
+        )
+    except Exception:
+        logger.exception("Eval-Run-DB-Lesezugriff fehlgeschlagen")
+        raise HTTPException(status_code=500, detail="Run-DB nicht lesbar.")
+    if report is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Kein KPI-Report zu Run {run_id} gefunden (± 2 Minuten).",
+        )
+    return report
+
+
 @router.get("/eval/runs")
 async def eval_runs(
     tag: str | None = Query(default=None, description="Profil-Tag-Filter (LIKE)"),
