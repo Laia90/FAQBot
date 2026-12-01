@@ -167,6 +167,11 @@ def calc_correctness_recall(tp, fn, wrong):
     return tp / (tp + fn + wrong) if (tp + fn + wrong) else 0
 
 
+def _csv_bool(value) -> bool:
+    """CSV-Zellen kommen als Strings — 'True'/'true' robust erkennen."""
+    return str(value).strip().lower() == "true"
+
+
 def calc_specificity(tn, fp):
     """Calculate the share of unanswerable cases correctly rejected."""
     return tn / (tn + fp) if (tn + fp) else 0
@@ -449,6 +454,23 @@ def calculate_quality_kpis(results_file: Path) -> dict:
         if r["overall_verdict"] == "wrong_entry"
     )
 
+    # wrong-Verdict-Pseudoklassen (R6): War der erwartete Eintrag überhaupt
+    # unter den RAG-Kandidaten (top-5, CSV-Spalte chroma_top_5)? Nein →
+    # Ursache Retrieval, ja → Kandidat war da, wurde aber vom Reranker
+    # nicht nach vorne gerankt.
+    overall_wrong_split = {
+        "wrong_no_candidate": sum(
+            1 for r in answerable_rows
+            if r["overall_verdict"] == "wrong_entry"
+            and not _csv_bool(r.get("chroma_top_5"))
+        ),
+        "wrong_ranked_out": sum(
+            1 for r in answerable_rows
+            if r["overall_verdict"] == "wrong_entry"
+            and _csv_bool(r.get("chroma_top_5"))
+        ),
+    }
+
     overall_fp = sum(
         1 for r in unanswerable_rows
         if "false_positive" in r["overall_verdict"]
@@ -577,6 +599,9 @@ def calculate_quality_kpis(results_file: Path) -> dict:
                 overall_wrong,
                 beta=0.5,
             ),
+
+        "overall_wrong_split":
+            overall_wrong_split,
 
         # =================================================
         # RETRIEVAL
