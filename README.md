@@ -5,10 +5,13 @@ Lokaler FAQ-Chatbot auf Basis einer RAG-Pipeline (Retrieval-Augmented Generation
 Dieses README ist der Einstieg für Betrieb und Weiterentwicklung. Detaillierte Anleitungen:
 
 - [Einrichtung und Betrieb](docs/betrieb.md)
+- [Anleitung IT (normaler Betrieb, Updates, Backup)](docs/anleitung-it-betrieb.md)
 - [Konfiguration](docs/konfiguration.md)
 - [FAQ-Wissensbasis](docs/wissensbasis.md)
 - [Tests und Entwicklung](docs/entwicklung-und-tests.md)
 - [Evaluation und Tuning](docs/evaluation.md)
+- [FAQ-Pflege-Anleitung (Quelldatei pflegen)](docs/faq-pflege-anleitung.md)
+- [Anleitung: Antwortqualität verbessern](docs/anleitung-qualitaet.md)
 - [Windows-Demo-Paket](deployment/demo/README.md)
 - [Dashboard-Anleitung](deployment/demo/README_DASHBOARD.md)
 
@@ -46,7 +49,7 @@ python -m pip install -r requirements-dev.txt
 Copy-Item .env.example .env
 ```
 
-`.env.example` ist primär für das Deployment-Paket vorgesehen: Dort liegen FAQ-CSV und Chroma-Index unter `.\data`. Für einen Quellcode-Checkout müssen mindestens `FAQ_INPUT_FILE` und `CHROMA_PATH` an die lokale Ablage im übergeordneten Ordner angepasst werden (standardmäßig `..\data\DB-Input\Tabelle_Chatbotfragen.csv` und `..\data\chroma`). Prüfe außerdem die Ollama-Modellnamen. Die Anzahl der Decision-Gewichte muss der Anzahl der Einträge in `decision_model_prompts` entsprechen. Einzelheiten stehen in [Konfiguration](docs/konfiguration.md).
+`.env.example` ist primär für das Deployment-Paket vorgesehen: Dort liegen FAQ-CSV und Chroma-Index unter `.\data`. Für einen Quellcode-Checkout müssen mindestens `FAQ_INPUT_FILE` und `DB_PATH` an die lokale Ablage im übergeordneten Ordner angepasst werden (standardmäßig `..\data\DB-Input\Tabelle_Chatbotfragen.csv` und `..\data\chroma`). Prüfe außerdem die Ollama-Modellnamen. Die Anzahl der Decision-Gewichte muss der Anzahl der Einträge in `decision_model_prompts` entsprechen. Einzelheiten stehen in [Konfiguration](docs/konfiguration.md).
 
 Starte die Anwendung aus dem Verzeichnis `code`, damit relative Pfade wie in der Beispielkonfiguration aufgelöst werden:
 

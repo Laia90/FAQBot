@@ -8,3 +8,4 @@ dist/
 .coverage
 analytics/Outputs/
 .conda/
+devTools/

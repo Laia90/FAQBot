@@ -81,9 +81,16 @@ Punkte aus der laufenden Session oben, Roadmap unten.
       `docs/evaluation.md` (Eval-Harness: Profile, Tagging, Compare,
       Optuna-Tuning-Phasen inkl. `best_f05` vs. `f05_at_recommendation`),
       README-Architekturzeile. Tuning-README ist schon aktuell.
-- [ ] **Anwendungs-Anleitungen** prüfen/ergänzen (siehe `docs/`):
-      - Büromanagement: `content_config.yaml` bearbeiten, Health-Check nutzen
-      - IT: DB-Update inkl. Zentroiden, Tuning, `evaluate_rag`, KPIs
+- [x] **Anwendungs-Anleitungen** ergänzt (2026-12-01) — rollenbasiert:
+      - FAQ-Pflege: `docs/faq-pflege-anleitung.md` (nur
+        Quelldatei pflegen + Health-Check-Deutung; komplett technikfrei —
+        Auslöseweg Portal/Teams steht noch aus, Abschnitt ist als
+        Platzhalter markiert)
+      - IT normaler Betrieb: `docs/anleitung-it-betrieb.md`
+        (Einrichtung, Update vorher/nachher, Backup, Fehlerbild-Leitfaden)
+      - Qualität verbessern: `docs/anleitung-qualitaet.md`
+        (Stellschrauben + Folgeaktionen, Qualitäts-Zyklus
+        Tuning→Eval→Compare, KPI-Lesart, Do/Don't)
 - [ ] **Codebase-Review** — DRY/YAGNI/Namenskonventionen, „test behaviour
       not implementation". Bekannte Kandidaten:
       - `app/dependencies/chat.py` baut ein `AnswerabilityGate`, übergibt aber
