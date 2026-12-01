@@ -6,7 +6,7 @@ Collection `test6-cosine`, DE-Prompts.
 ## TL;DR Priorisierung (revidiert: Faktor-Design statt G1-Pauschalfrage)
 
 1. **R3.0** Stripped-Baseline: ohne DM + ohne Zentroiden + ohne Instruktion → **Tuning → Eval** (neue Referenz)
-2. **Stufe 1 Einzelfaktoren** auf derselben Matrix: **R3.2** (nur DM), **R3.1** (nur Zentroiden), **R1.1s** (nur Instruktion, EN) — je Arm frisch getunt, Vergleich via `--mode compare`
+2. **Stufe 1 Einzelfaktoren** auf derselben Matrix: **R3.2** (nur DM), **R3.1** (nur Zentroiden), **R1.1s-b** (nur Instruktion, DE — EN nur als Vergleichsrun) — je Arm frisch getunt, Vergleich via `--mode compare`
 3. **Stufe 2 Kombis** nur mit gerechtfertigten Faktoren: R3.5 (Zentroiden+Instr), R3.6 (DM+Instr), G1, Endpunkt **G2** (DM+Zentroiden+Instr)
 4. **R4.1** Loadtest-Matrix auf dem Sieger-Setup
 5. **R7.0** Instruktions-Features als DM-Ersatz (Embed-Calls statt laya) — direkt gegen G1/R3.0
@@ -80,11 +80,11 @@ ein G1 ≤ R3.0 zeigt nur, dass die Kombi nichts bringt. Daher 2³-Faktorial —
 
 | ID | DM | Zentroiden | Instruktion | Profil + Tuning-Gruppen | Status |
 |----|----|-----------|-------------|--------------------------|--------|
-| R3.0 | 0 | 0 | 0 | — | **läuft** (Schritt 1) |
+| R3.0 | 0 | 0 | 0 | — | **Eval 2026-12-01: f05 0.9321** (tp=107, fp=7, fn=11; Erwartung f05_at_rec 0.9298 — +1 Grenzfall, gutartig) |
 | R3.2 | ✔ | 0 | 0 | `R3.2` (+DM) | Struktur liegt, Warteschlange |
 | R3.1 | 0 | ✔ | 0 | `R3.1` (+Zentroiden) | Struktur liegt, Warteschlange |
-| R1.1s | 0 | 0 | ✔ EN | `R1.1s` (nur Intent+Keyword) | Struktur liegt, nach `R3.0` |
-| R1.1s-b | 0 | 0 | ✔ DE | `R1.1s-b` | nur wenn EN vs. R3.0 signal |
+| R1.1s-b | 0 | 0 | ✔ DE | `R1.1s-b` | **PRIMÄR** — Deutsch hat Vorrang (Sprach-Abgleich Query/Prompt) |
+| R1.1s | 0 | 0 | ✔ EN | `R1.1s` (nur Intent+Keyword) | nur als zusätzlicher Vergleichsrun, wenn DE signal |
 | R3.5 | 0 | ✔ | ✔ EN | `R3.5` (+Zentroiden) | nach R1-Richtungsentscheid |
 | R3.6 | ✔ | 0 | ✔ EN | `R3.6` (+DM) | nach R1-Richtungsentscheid |
 | G1 | ✔ | ✔ | 0 | `G1` (+alles) | alter Layering-Arm |
@@ -119,11 +119,11 @@ sind eine **eigene** Reranker-Gruppe, nicht die DM-Slots. Der Retrieval-Layer
 
 | ID | Setup | Status |
 |----|-------|--------|
-| R7.0 | 4 Aspekt-Instruktionen (EN-Start, abgeleitet aus den EN-DM-Prompts) + Instruktions-Gruppe tunen (`tuning_config.yaml`: `instruction: true`) → direkt gegen **G1** (laya) und **R3.0** vergleichen — der eigentliche „brauchen wir laya?"-Test | bereit, nach R3.0 |
+| R7.0 | 4 Aspekt-Instruktionen (**DE-Primär**, abgeleitet aus den DE-DM-Prompts) + Instruktions-Gruppe tunen (`tuning_config.yaml`: `instruction: true`) → direkt gegen **G1** (laya) und **R3.0** vergleichen — der eigentliche „brauchen wir laya?"-Test. EN nur als zusätzlicher Vergleichsrun, wenn DE signal | bereit, nach R3.0 |
 | R7.1 | Hybride Sieger-Kombi: Instruktions-Features + was Stufe 1 (R3.1/R3.2) gerechtfertigt hat | nach R7.0 |
 
 Hinweise: Ein Instruktions-Textwechsel ist ein Hard Signal → Eval-Cache-Rebuild
-je Wortlaut (DE-Variante nur als Folgelauf, falls EN Signal zeigt). Die
+je Wortlaut (EN-Variante nur als Folgelauf, falls DE Signal zeigt). Die
 Kandidaten-Embeddings sind instruktionsunabhängig — kein DB-/Centroid-Rebuild.
 Die Roh-Cosines liegen im Cache (Schema 4); Threshold-/Gewichts-Änderungen
 werden analytisch nachgerechnet.
@@ -149,7 +149,7 @@ werden analytisch nachgerechnet.
 - [ ] Frage-Mehrdeutigkeiten-Set erweitern? (großzügige Grenzfälle statt 138)
 - [ ] `wrong`-Verdict-Pseudoklassen im KPI-Report splitten (aktuell 0)
 - [x] ~~EN-DM-Prompts-Lauf~~ — **zurückgestellt/entwertet**: unter der neuen Fragestellung (hilft laya überhaupt?) erst nach dem Layering sinnvoll; ggf. rein dokumentarisch
-- [ ] `fragetyp`-Fix + Cosine/Instruktion-Code committen (vor R4.2; landet sowieso im nächsten Cache-Rebuild)
+- [x] ~~`fragetyp`-Fix + Cosine/Instruktion-Code committen~~ — **erledigt** (c2bd266, 766b0c5; Zentroid-Rebuild gelaufen, Facette heißt `fragetyp`)
 
 ## Konventionen für jeden Run
 
@@ -157,6 +157,17 @@ werden analytisch nachgerechnet.
 2. `python -m evaluation.evaluate --mode quality --profile <id>` → nur DB-KPI-Snapshots vergleichen via `--mode compare [--tag <id>]` (kein eigenes f05).
 3. Keine zwei Qualitäts-Variablen gleichzeitig ändern (außer bewusst als Kombi-Run markiert).
 4. **Pro-Variante-Tuning**: Die optimale Config ist pro Run anders — jede Variante kriegt ihr eigenes Tuning unter DEMSELBEN Profil-Overlay wie ihr Eval (`--mode tuning --profile X`), die empfohlenen Settings wandern in die Profil-Datei (nicht nach .env). Faire Vergleiche nur zwischen zwei frisch getunten Varianten. Eval bestätigt die Kalibrierung (wie 0.9337→0.9337).
+
+## Bewertung: FP/wrong wiegen schwerer als FN
+
+FAQ-Kontext: Ein `wrong_entry` (falscher FAQ-Text als Antwort) oder ein False
+Positive (Antwort auf eine Frage, die gar keine verdient) ist für Nutzer
+**deutlich schlimmer** als ein False Negative — im FN-Fall greift der saubere
+Fallback („keine Antwort gefunden"), im FP-Fall wird aktiv Falsches behauptet.
+F0.5 bildet das ab (Precision geht 2× so schwer wie Recall ein). Eine noch
+stärkere Precision-Gewichtung wäre denkbar, aber ein Metrik-Wechsel macht
+alle Läufe unvergleichbar — F0.5 bleibt daher die Standardmetrik; fp+wrong
+werden zusätzlich **absolut** je Arm verglichen (bereits in compare sichtbar).
 
 ## Invalide Tuning-Läufe entsorgen (Prozedur)
 
