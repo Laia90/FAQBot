@@ -1,8 +1,10 @@
 # TODO / Roadmap — FAQ-Bot
 
-Stand: 2026-11-19. Kurzfristige Arbeitspakete und mittlere Roadmap-Items
+Stand: 2026-12-02. Kurzfristige Arbeitspakete und mittlere Roadmap-Items
 (Teams, Auth, Golden-Dataset-Automatisierung) in einem Dokument; ausstehende
-Punkte aus der laufenden Session oben, Roadmap unten.
+Punkte aus der laufenden Session oben, Roadmap unten. Geplante/bewertete
+Eval-Läufe leben in `docs/eval-runs.md` — dieses Dokument verweist nur
+dorthin, statt eigene Run-Pläne zu duplizieren.
 
 ---
 
@@ -73,8 +75,13 @@ Punkte aus der laufenden Session oben, Roadmap unten.
       Auswahl der neuesten Results-Datei nach mtime statt lexikographisch
       (hat den 14:39er-Cosine-Lauf mit dem alten `tuned-de`-CSV verwechselt
       und fälschlicherweise f05 0.9337 statt 0.9109 gemeldet).
-- [ ] **request_looper / Load-Profiler** — Latenzbilanz des Live-Configs
-      messen, sobald die mit-DM-Konfiguration den 110er-Baseline bestätigt.
+- [ ] **request_looper / Load-Profiler** — Latenzbilanz der aktuellen
+      Quick-Config messen (DM inzwischen entwertet, Produktivpfad ist
+      R7.0/R7.1: Instruktion × Zentroiden). Die Loadtest-Matrix auf der
+      finalen Sieger-Config ist als **R4.1** in [Eval-Runs](eval-runs.md)
+      geplant; die Latenz-Signatur/KPI-Assoziation (Commit `aac99ed`)
+      stellt sicher, dass Loadtests nur bei latenzrelevanter Änderung
+      nötig sind.
 - [x] **Dokumentation heben** — erledigt (26.11.): `docs/konfiguration.md`
       (Cosine-Score-Skala, `EMBEDDING_MODEL`, `EMBEDDING_QUERY_INSTRUCTION`,
       `CENTROID_*`, `centroid_facets`, `DB_PATH` statt `CHROMA_PATH`),
@@ -98,19 +105,28 @@ Punkte aus der laufenden Session oben, Roadmap unten.
       - Feature-Muster-Uniformität: Intent-Regex (content_config
         `fragetyp_filter`) vs. Centroid-Facetten — Entscheidung treffen,
         ob/von wann ein Feature-Konzept das andere ersetzt
-- [ ] **`CENTROID_DM_FALLBACK=True` praktisch testen** — Qualitätsgewinn vs.
-      Latenz (P95 ~4.5 s am 5-s-Budget, Load-Profiler nutzen).
-- [ ] **Git-Commit** — weite Teile des Working Trees sind uncommitted
-      (parameter_tuning/, Zentroid-Module, Feature-Factory, Output-Umsortierung).
-      Kleinere, thematische Commits empfohlen.
+- [ ] **`CENTROID_DM_FALLBACK=True` praktisch testen** — = **R4.2** in
+      [Eval-Runs](eval-runs.md): Qualitätsgewinn vs. Latenz, nur wenn
+      Zentroiden im Sieger-Setup aktiv sind (der Fall: R3.1/R7.1);
+      Voraussetzung `fragetyp`-Fix ist committet. Anmerkung: der Fallback
+      ruft laya — dessen Reranking-Beitrag ist entwertet (R3.2m), der
+      Facetten-Fallback ist davon aber unabhängig.
+- [x] **Git-Commit** — erledigt: der Altbestand (parameter_tuning/,
+      Zentroid-Module, Feature-Factory, Output-Umsortierung) ist seit dem
+      19.11. thematisch eingecheckt; seither laufen Doku-/Eval-Arbeiten in
+      kleinen Einzel-Commits.
 
-## 2. Grüner Berg — warten auf Tuning/eval-Ergebnisse
+## 2. Offene Auswertungen
 
-- [ ] Tuning-Ergebnis der Centroid-Gruppe auswerten (Bonus/Penalty/Gewichte vs.
-      Gate-Flips — die 4drops des Sondierungslaufs waren reine Gate-Margin-Effekte)
-- [ ] Bei gutem Ergebnis: Intent-Regex vs. Centroid-fragetyp im Tuning
-      gegeneinander messen (Gewicht-0-Test) und Regex ggf. ablösen
-- [ ] B.I.-Bericht/Schulungsfolien aktualisieren, sobald Zahlen stehen
+- [x] ~~Tuning-Ergebnis der Centroid-Gruppe auswerten~~ — erledigt
+      (01.12., R3.1: frisch getunt, f05 0.9363, einziger positiv
+      getragener Einzelfaktor; Details in [Eval-Runs](eval-runs.md)).
+- [ ] Intent-Regex vs. Centroid-fragetyp: Gewicht-0-Test im Tuning und
+      Regex ggf. ablösen — über die Faktor-Reihe hinaus nicht mehr
+      explizit geplant; nur noch sinnvoll, wenn R7.1 als Sieger-Setup
+      steht und die Latenz-/Wartungsfrage neu aufgeht.
+- [ ] B.I.-Bericht/Schulungsfolien aktualisieren — Zahlen liegen jetzt
+      vor (R3.0 0.9321, R3.1 0.9363, R7.0 0.9363; DM entwertet).
 
 ---
 
@@ -156,16 +172,15 @@ Punkte aus der laufenden Session oben, Roadmap unten.
 
 ### 3.3 Sicherheit
 
-- [ ] **Rollenbasierte Auth** (Prod: firmenweit einheitliche Auth → Microsoft
-      Entra ID, vermutlich via SSO/OIDC):
-      - Rollenmodell klären: standard (Fragen stellen) vs. Büro
-        (content_config, Health-Check) vs. IT (Admin-Endpoints wie
-        `/admin/update-db`, Tuning/Deploys) — aktuell sind die Admin-Endpoints
-        offen
-      - Test-Bibliothek wie für Teams recherchieren: Microsoft liefert für
-        Entra ID **MSAL** (microsoft-authentication-library-for-python) plus
-        Beispiele/Integrationstests; Alternativen: Local-Test-Tenant oder
-        Entra ID **app registrations** mit Test-Scope
+- [x] **Rollenbasierte Auth** — Grundgerüst umgesetzt (Dez. 2026):
+      `AUTH_BACKEND` mit `off` (Dev/Eval), `mock` (Header-Identity, Tests) und
+      `oidc` (Microsoft Entra, `app/auth/oidc.py` inkl.
+      `AZURE_GROUP_ROLE_MAP`); Portal-Login mit signierter Session
+      (SessionMiddleware, `AUTH_SESSION_SECRET`); Router-Level
+      `require_roles` (Rollen `chat`/`admin`); Tests in
+      `tests/Unit/test_auth.py` und OIDC-Tests. Offen für Produktion:
+      Entra-App-Registrierung bei der IT beantragen, `AUTH_SESSION_SECRET`
+      setzen, Backend auf `oidc` umstellen.
 - [ ] **Prompt-Injection-Schutz** — Risikobild analysieren: Die User-Query
       fließt in Decision-Model-Prompts ein; die DM-Ausgabe wählt aber nur ein
       Label/eine Wahrscheinlichkeit aus einer geschlossenen Wahl, ohne

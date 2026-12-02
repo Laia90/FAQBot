@@ -44,7 +44,7 @@ Alle Tests sammeln:
 python -m pytest --collect-only -q
 ```
 
-Die Sammlung umfasste bei Erstellung dieser Anleitung 66 Tests. Der Bestand kann sich ändern; den aktuellen Testumfang immer mit dem Collect-Befehl prüfen.
+Die Sammlung umfasste bei letzter Aktualisierung dieser Anleitung 207 Tests (199 Unit, 8 Integration). Der Bestand kann sich ändern; den aktuellen Testumfang immer mit dem Collect-Befehl prüfen.
 
 ## Entwicklungsregeln
 

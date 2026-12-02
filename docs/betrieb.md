@@ -59,7 +59,7 @@ Invoke-RestMethod -Uri http://127.0.0.1:8000/chat/quick -Method Post `
 
 ## FAQ-Index aktualisieren und prüfen
 
-Die Admin-Routen sind nicht authentifiziert und dürfen nicht ungeschützt im Netzwerk veröffentlicht werden.
+Die Admin-Routen hängen an der rollenbasierten Authentifizierung (`AUTH_BACKEND`). Steht das Backend auf `off` (Entwicklungs-Default), sind sie ungeschützt und dürfen nicht im Netzwerk veröffentlicht werden; für Betrieb außerhalb der Entwicklung `AUTH_BACKEND=oidc` (Microsoft Entra) setzen (siehe [Konfiguration](konfiguration.md)).
 
 - `POST /admin/update-db` startet einen FAQ-Import im Hintergrund. Die Antwort bestätigt nur den Start, nicht den erfolgreichen Abschluss.
 - `POST /admin/faq-health-check` prüft die konfigurierte FAQ-Datei oder eine übergebene `file_path` in einem temporären Chroma-Store. Der Report enthält Self-Retrieval-, Margin-, Embedding- und Duplikatprüfungen.
@@ -103,7 +103,7 @@ Das Demo-Setup lädt die in `.env` konfigurierten Modelle (Standard: `gemma:2b` 
 
 ## Sicherheits- und Betriebsgrenzen
 
-- Admin-Endpunkte besitzen aktuell keine Authentifizierung oder Autorisierung.
+- Admin-Endpunkte hängen an der rollenbasierten Authentifizierung (`AUTH_BACKEND`, Rollen `chat`/`admin`). Im Auslieferungszustand steht sie auf `off` — also keine Authentifizierung. Für Betrieb außerhalb der Entwicklung `AUTH_BACKEND=oidc` setzen und `AUTH_SESSION_SECRET` belegen; Details in [Konfiguration](konfiguration.md).
 - Im Entwicklungsbetrieb auf `127.0.0.1` binden. Für Netzwerkbetrieb ist vorab eine geeignete Zugriffskontrolle und Netzwerkbegrenzung erforderlich.
 - `.env` kann interne Pfade oder Zugangsdaten enthalten und ist nicht für Versionskontrolle bestimmt.
 - Für Modellupdates, Datenupdates und Änderungen an Gewichten oder Prompts Ergebnisse vor und nach der Änderung mit derselben Evaluationsbasis vergleichen.
@@ -117,4 +117,4 @@ Ein separates, lokales Demo-ZIP wird aus den Dateien in `deployment` erstellt. D
 .\deployment\scripts\New-DemoPackage.ps1 -Version "demo"
 ```
 
-Das Build-Skript erzeugt ein ZIP im übergeordneten Ordner `dist`. Die Demo ist für lokale Nutzung gedacht; ihre Admin-Routen sind ebenfalls ungeschützt.
+Das Build-Skript erzeugt ein ZIP im übergeordneten Ordner `dist`. Die Demo ist für lokale Nutzung gedacht; ihre Admin-Routen laufen mit dem Auth-Default `off` (ungeschützt) — nur lokal einsetzen.

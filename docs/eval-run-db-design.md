@@ -52,7 +52,8 @@ Läufe mit identischem Verhalten können verschiedene Commits tragen.
 `app_version: str = "0.1.0"` — es ist bislang ungenutzt. Es wird zur
 verbindlichen Version:
 
-- **Bump-Konvention** (dokumentiert in `docs/entwicklung-und-tests.md`):
+- **Bump-Konvention** (dokumentiert als Kommentar in `app/config/settings.py`
+  und in der `.env`; der `.env`-Wert überschreibt den Code-Default):
   - MAJOR: gebrochenes Daten-/Vertragsverhalten (Migration nötig)
   - MINOR: qualitätsrelevantes Verhalten geändert (Reranker, Features,
     Gate, Prompts, Embedding-Handling) — **vor** dem nächsten
@@ -436,20 +437,6 @@ ist:
 - **Migration:** `runs.collection_fingerprint` wird per `ALTER TABLE` ergänzt
   (idempotent in `init_db`).
 
-## 12. Schema 3 — `runs.description` (Lauf-Beschreibung)
-
-- **Neu:** Spalte `runs.description TEXT` (per `ALTER TABLE` migriert,
-  idempotent in `init_db`; `SCHEMA_VERSION = 3`).
-- **Zweck:** freitextliche Menschen-Lesbar-Erklärung „was war dieser Lauf?" —
-  neben dem maschinellen `notes`-Tag (Profil, Study-Name). Während ein
-  Experiment-Block läuft (Faktor-Arme, Re-Tunings) sonst nicht mehr
-  rekonstruierbar, welcher Snapshot welche Fragestellung hatte.
-- **Beschicken:** `evaluate.py --note "…"` → `EVAL_DESCRIPTION` →
-  `evaluate_rag` / `parameter_tuning` schreiben sie in `start_run`.
-  Compare-Sicht zeigt sie gekürzt (`note`-Spalte).
-- **Migration:** Bestands-DBs erhalten die Spalte beim nächsten `_connect`
-  automatisch; alte Zeilen haben `description = NULL`.
-
 ## 16. Cache-Bump auf SCHEMA 4 — Instruktions-Features (R7, 30.11.)
 
 - **Neu:** `CACHE_SCHEMA = 4` in `evaluation/eval_lib.py`; der Cache
@@ -465,3 +452,17 @@ ist:
   live mit, Kosten einmalig je Instruktions-Satz). Alte Caches bleiben
   über das `cache_builds`-Archiv der Run-DB wiederherstellbar, solange
   die Hard-Signaturen unverändert bleiben.
+
+## 17. Schema 3 — `runs.description` (Lauf-Beschreibung)
+
+- **Neu:** Spalte `runs.description TEXT` (per `ALTER TABLE` migriert,
+  idempotent in `init_db`; `SCHEMA_VERSION = 3`).
+- **Zweck:** freitextliche Menschen-Lesbar-Erklärung „was war dieser Lauf?" —
+  neben dem maschinellen `notes`-Tag (Profil, Study-Name). Während ein
+  Experiment-Block läuft (Faktor-Arme, Re-Tunings) sonst nicht mehr
+  rekonstruierbar, welcher Snapshot welche Fragestellung hatte.
+- **Beschicken:** `evaluate.py --note "…"` → `EVAL_DESCRIPTION` →
+  `evaluate_rag` / `parameter_tuning` schreiben sie in `start_run`.
+  Compare-Sicht zeigt sie gekürzt (`note`-Spalte).
+- **Migration:** Bestands-DBs erhalten die Spalte beim nächsten `_connect`
+  automatisch; alte Zeilen haben `description = NULL`.

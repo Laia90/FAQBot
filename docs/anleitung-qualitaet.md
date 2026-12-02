@@ -44,26 +44,20 @@ Für jede Änderung an Inhalt oder Konfiguration:
 1. **Änderung machen** ( Quelldatei und/oder `content_config.yaml`).
 2. **DB-Update**, falls Wissensbasis oder Facetten-Namen geändert wurden
    (`POST /admin/update-db`); danach ggf. Zentroiden prüfen.
-3. **Tuning** mit dem Profil der Variante — die optimale Konfiguration ist
-   pro Run anders:
-   ```powershell
-   python -m evaluation.evaluate --mode tuning --profile <Profil> --trials 5000
-   ```
-   Empfohlene Werte aus dem Finalize-Report **in die Profil-Datei**
+3. **Tuning** mit dem Profil der Variante (`--mode tuning --profile …`) —
+   die optimale Konfiguration ist pro Run anders. Empfohlene Werte aus
+   dem Finalize-Report **in die Profil-Datei**
    (`evaluation/profiles/<Profil>.env`) übertragen — nicht nach `.env`.
-4. **Quality-Eval** — muss das `f05_at_recommendation` des Tunings
-   reproduzieren:
-   ```powershell
-   python -m evaluation.evaluate --mode quality --profile <Profil> --note "was war dieser Lauf?"
-   ```
-5. **Vergleichen** über die Run-DB (niemals eigene Zahlen aus CSVs
-   zusammenrechnen):
-   ```powershell
-   python -m evaluation.evaluate --mode compare --tag <Profil>
-   ```
+4. **Quality-Eval** mit demselben Profil (`--mode quality --profile …`)
+   — muss das `f05_at_recommendation` des Tunings reproduzieren.
+5. **Vergleichen** über die Run-DB (`--mode compare --tag <Profil>`;
+   niemals eigene Zahlen aus CSVs zusammenrechnen).
 
-Konventionen und geplante Läufe: [Evaluation](evaluation.md) und
-[Eval-Runs](eval-runs.md) (Abschnitt „Konventionen für jeden Run").
+Die exakten Befehle (inkl. `--note`-Freitext) stehen in
+[Evaluation](evaluation.md#run-varianten-über-profile-eval-harness) —
+dort ist die pflegeichte Referenz. Konventionen und geplante Läufe:
+[Evaluation](evaluation.md) und [Eval-Runs](eval-runs.md) (Abschnitt
+„Konventionen für jeden Run").
 
 ## Ergebnisse richtig lesen
 
@@ -71,6 +65,8 @@ Konventionen und geplante Läufe: [Evaluation](evaluation.md) und
   `wrong`-Einträge und False Positives deutlich schwerer als False
   Negatives (FN → sauberer Fallback; FP → aktiv Falsches behauptet).
   fp+wrong immer zusätzlich absolut vergleichen, nicht nur f05.
+  Die vollständige Begründung (inkl. warum kein Metrik-Wechsel) steht in
+  [Eval-Runs](eval-runs.md#bewertung-fpwrong-wiegen-schwerer-als-fn).
 - **Compare-Sicht** zeigt tp/fp/fn/wrong/tn je Lauf — die Absolutwerte
   der fp/wrong sind das eigentliche Entscheidungskriterium neben f05.
 - **Wrong-Split** im KPI-Report (`wrong_no_candidate` vs.

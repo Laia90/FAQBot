@@ -18,9 +18,9 @@ class Settings(BaseSettings):
     app_version: str = "0.3.0"
 
     # Rollenbasierte Authentifizierung. Backend: off (Dev/Eval-Bypass, volle
-    # Rollen) | mock (X-Mock-Identity-Header, Tests) | oidc (Entra, Adapter
-    # folgt) | ldap (AD-Bind, Adapter folgt). Router hängen nur an
-    # require_roles — ein Backendwechsel ist reine Konfiguration.
+    # Rollen) | mock (X-Mock-Identity-Header, Tests) | oidc (Microsoft Entra,
+    # Adapter in app/auth/oidc.py) | ldap (AD-Bind, Adapter folgt). Router
+    # hängen nur an require_roles — ein Backendwechsel ist reine Konfiguration.
     AUTH_BACKEND: str = "off"
     # Entra/OIDC-Konfiguration — nur relevant bei AUTH_BACKEND=oidc.
     AZURE_TENANT_ID: str = ""

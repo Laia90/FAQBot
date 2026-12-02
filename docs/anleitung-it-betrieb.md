@@ -10,14 +10,10 @@ Tiefen-Details: [Betrieb](betrieb.md), [Konfiguration](konfiguration.md),
 
 ## 1. Einrichtung (einmalig)
 
-```powershell
-py -3.14 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt        # Betrieb; requirements-dev.txt für Entwicklung
-Copy-Item .env.example .env
-```
-
-Danach:
+Die Installationsbefehle (Virtualenv, Requirements, `.env`-Erstellung) und
+der exakte Serverstart stehen in [Betrieb](betrieb.md#installation) —
+dort ist die pflegeichte Referenz; bei Abweichungen gilt sie. Hier nur der
+Ablauf mit den fachlichen Prüfpunkten:
 
 1. **Ollama installieren und starten**; die konfigurierten Modelle
    ziehen (`ollama pull <modell>`): `OLLAMA_MODEL`, `EMBEDDING_MODEL`,
@@ -32,21 +28,18 @@ Danach:
 4. **Verifikation**: `GET /admin/health` und eine bekannte FAQ über
    `POST /chat/quick` prüfen.
 
-Serverstart aus `code`:
-
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
 ## 2. Normaler Betrieb
 
-- **Start**: Ollama, dann der uvicorn-Befehl oben (alternativ Demo-Paket
+- **Start**: Ollama, dann der uvicorn-Befehl aus
+  [Betrieb](betrieb.md#start-und-prüfung) (alternativ Demo-Paket
   mit `start.ps1`, siehe [Betrieb](betrieb.md#windows-demo-paket)).
 - **Beobachten**: Logs des Serverprozesses (`LOG_LEVEL`), Health-Endpoint
   als Ping. Fehlerbild „Fallback-Antworten" ⇒ zuerst Logs und Abschnitt 4.
-- **Sicherheits-Grenzen**: Die Admin-Endpunkte (`/admin/*`) haben keine
-  Authentifizierung — nur lokal binden oder absichern, bevor der Bot im
-  Netzwerk erreichbar ist.
+- **Sicherheits-Grenzen**: Die Admin-Endpunkte (`/admin/*`) hängen an der
+  rollenbasierten Authentifizierung (`AUTH_BACKEND`). Im Entwicklungs-Default
+  `off` sind sie ungeschützt — nur lokal binden oder vor Netzwerkbetrieb
+  `AUTH_BACKEND=oidc` (Microsoft Entra) setzen und `AUTH_SESSION_SECRET`
+  belegen (siehe [Konfiguration](konfiguration.md)).
 - **Keine Gewichtsjogos im Live-Betrieb**: Änderungen an `.env`-Gewichten
   oder `content_config.yaml` gehören in den Qualitäts-Zyklus mit
   Evaluation ([Qualität verbessern](anleitung-qualitaet.md)), nicht
@@ -69,9 +62,9 @@ Büromanagement.
 
 **Update:**
 
-```powershell
-Invoke-RestMethod -Uri http://127.0.0.1:8000/admin/update-db -Method Post
-```
+Den Import-Anruf (`POST /admin/update-db`) findest du mit
+PowerShell-Beispiel in [Betrieb](betrieb.md#faq-index-aktualisieren-und-prüfen);
+der Befehl ist dort die Referenz. Ablauf und Einordnung:
 
 Der Import läuft **im Hintergrund** — der HTTP-Erfolg bestätigt nur den
 Start. Er umfasst auch den Neubau der Zentroiden aus den Frage-Embeddings

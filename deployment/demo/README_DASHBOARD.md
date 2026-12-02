@@ -14,22 +14,9 @@ Das Dashboard zeigt Evaluationsmetriken aus der letzten Evaluation:
 
 ## Voraussetzungen
 
-Das Dashboard benötigt eine einzige Datei:
-- **`metrics.json`** — Generiert durch die Evaluationspipeline (siehe [Evaluation](../../docs/evaluation.md))
+Das Dashboard liest die Eval-Run-DB (`runs.db`, Standard: `../eval/output/runs.db`, per `EVAL_RUNS_DB` umlenkbar) über die Admin-API (`/admin/eval/…`). Es ist keine Datei mehr manuell zu hinterlegen — die frühere statische `metrics.json` wurde durch den DB-Abruf ersetzt (siehe [Evaluation](../../docs/evaluation.md), Abschnitt Run-DB). Die Run-DB entsteht und wächst mit jedem Evaluations-, Tuning-, Loadtest- und Health-Check-Lauf automatisch; ohne gespeicherte Läufe zeigt das Dashboard keine Daten.
 
-## Installation
-
-### 1. `metrics.json` bereitstellen
-
-Lege die generierte `metrics.json` in den Ordner:
-```
-app/web/dashboard/metrics.json
-```
-
-**Woher bekomme ich `metrics.json`?**  
-Die Datei wird durch die Evaluationspipeline erzeugt. Siehe [Evaluation](../../docs/evaluation.md) für den genauen Ablauf.
-
-### 2. Dashboard starten
+### Dashboard starten
 
 **Über FastAPI (empfohlen):**
 ```bash

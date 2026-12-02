@@ -21,7 +21,7 @@ Dieses README ist der Einstieg für Betrieb und Weiterentwicklung. Detaillierte 
 - Der normale Chat kombiniert RAG-Kontext mit einer Ollama-Chat-Antwort. Quick Chat gibt eine passende FAQ-Antwort oder einen Fallback zurück.
 - Teams-Endpunkte sind ein Dummy und keine implementierte Teams-Integration.
 - Middleware und Streaming sind vorhanden, aber nicht Teil des aktuell priorisierten Testszenarios.
-- Die Admin-Endpunkte sind nicht authentifiziert. Die Anwendung darf deshalb nur lokal oder hinter einer geeigneten Zugriffskontrolle betrieben werden.
+- Die Endpunkte sind rollenbasiert abgesichert (`AUTH_BACKEND`): `off` (Entwicklung/Eval, alles offen), `mock` (Header-Identity für Tests) und `oidc` (Microsoft Entra). Für jeden Betrieb außerhalb von Entwicklung/Eval ist `AUTH_BACKEND=oidc` mit Entra-App-Registrierung zu setzen; Einzelheiten in [Konfiguration](docs/konfiguration.md).
 - Die Anwendung, Quell-FAQ und Evaluationsergebnisse liegen in unterschiedlichen Ordnern. Siehe [Betrieb und Datenablage](docs/betrieb.md#datenablage).
 
 ## Architektur in Kürze

@@ -10,6 +10,11 @@ Der Health-Check wird über ein eigenes Portal bzw. über Teams gestartet
 ergänzt.) Die FAQ-Datei selbst liegt auf SharePoint; an dieser Ablage
 und am Format ändert sich nichts.
 
+Technische Hintergründe zum Format (CSV-Layout, Versions-IDs,
+Import-Logik) stehen in der [FAQ-Wissensbasis](wissensbasis.md) — diese
+Anleitung hier enthält nur, was du zum Pflegen der Datei brauchst; bei
+Abweichungen ist die Wissensbasis die Referenz.
+
 ---
 
 ## 1. Die FAQ-Datei

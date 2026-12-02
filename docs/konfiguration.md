@@ -40,6 +40,13 @@ Die Laufzeitkonfiguration kommt aus Umgebungsvariablen und der `.env`-Datei. Das
 | `KEYWORD_MATCH_NORMALIZATION` | Normalisierung für Keyword-Treffer | `5.0` |
 | `DECISION_MODEL` | Ollama-Decision-Modell | `laya` |
 | `DECISION_MODEL_WEIGHTS` | Ein Gewicht je `decision_model_prompts`-Eintrag | `[0.3]` im Code-Default |
+| `AUTH_BACKEND` | Auth-Backend: `off` (Entwicklung/Eval, alles offen), `mock` (`X-Mock-Identity`-Header für Tests), `oidc` (Microsoft Entra) | `off` |
+| `AZURE_TENANT_ID` | Entra-Tenant-ID (nur bei `AUTH_BACKEND=oidc`) | leer |
+| `AZURE_CLIENT_ID` | Entra-App-Registrierung: Client-ID | leer |
+| `AZURE_CLIENT_SECRET` | Entra-App-Registrierung: Client-Secret | leer |
+| `AZURE_REDIRECT_URI` | Redirect-URI des Portal-Logins | leer |
+| `AZURE_GROUP_ROLE_MAP` | Optional: JSON-Mapping Entra-Gruppen-Object-IDs → App-Rolle (z. B. `{"<guid>": "admin"}`); Rollen aus dem Token-`roles`-Claim gelten immer zusätzlich | leer |
+| `AUTH_SESSION_SECRET` | Signaturschlüssel der Session-Cookies (Portal-Login). Leer = zufällig pro Prozessstart; Sessions überleben dann keinen Neustart (Dev ok, für Produktion setzen) | leer |
 | `INSTRUCTION_ASPECT_WEIGHTS` | Ein Gewicht je Eintrag in `embedding_aspect_instructions`; leere Liste oder `0`-Gewichte = Instruktions-Features aus | `[]` |
 | `INSTRUCTION_MATCH_THRESHOLD` | Cos-Schwelle des Instruktions-Matches | `0.55` |
 | `INSTRUCTION_MATCH_MARGIN` | Neutralzone um die Schwelle | `0.02` |

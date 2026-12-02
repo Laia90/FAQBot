@@ -2,6 +2,10 @@
 
 Die Wissensbasis wird als CSV gepflegt, beim Import in FAQ-Dokumente umgewandelt, eingebettet und in ChromaDB gespeichert.
 
+> Wer nur die FAQ-Datei pflegt (ohne Technik), findet das Schritt-für-Schritt
+> dazu in der [FAQ-Pflege-Anleitung](faq-pflege-anleitung.md) — dieses Dokument
+> hier ist die technische Referenz zu Format, IDs und Import.
+
 ## CSV-Format
 
 - UTF-8
@@ -50,7 +54,7 @@ Der Importer vergleicht die Einträge einer Quelle mit bereits gespeicherten IDs
    Der Import läuft im Hintergrund. Der HTTP-Erfolg bestätigt nur, dass der Auftrag gestartet wurde.
 6. Eine bekannte FAQ über Quick Chat prüfen und bei Bedarf den aktuellen Index beziehungsweise die Logs kontrollieren.
 
-Die Admin-API hat derzeit keine Authentifizierung. Führe diese Aufrufe nur lokal oder in einer geschützten Umgebung aus. Für einen freigegebenen Update-Prozess Datenbank-Backup und Rückfallplan vorsehen.
+Die Admin-API ist über `AUTH_BACKEND` abgesichert; steht das Backend auf `off` (Entwicklungs-Default), gilt keine Authentifizierung. Führe diese Aufrufe in dem Fall nur lokal oder in einer geschützten Umgebung aus. Für einen freigegebenen Update-Prozess Datenbank-Backup und Rückfallplan vorsehen.
 
 ## FAQ-Health-Check-Bericht
 
