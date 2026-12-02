@@ -1,6 +1,6 @@
 # Eval-Runs — geplante & sinnvolle Läufe
 
-Stand: 2026-12-01 · Basis: qwen3-embedding (normalisiert), laya als DM,
+Stand: 2026-12-02 · Basis: qwen3-embedding (normalisiert), laya als DM,
 Collection `test6-cosine`, DE-Prompts.
 
 ## TL;DR Priorisierung (revidiert: Faktor-Design statt G1-Pauschalfrage)
@@ -108,6 +108,9 @@ Vergleich, falls überhaupt. Der eigentliche Instruktionstest ist R7.0
 die DM/laya-Frage ist mit „verzichtbar in jeder Variante" beantwortet;
 Stufe 2 konzentriert sich auf Zentroiden (R3.5, G2), Latenz-/Kostenarm
 R3.4 entfällt damit weitgehend.
+**R7.0-Nachtrag (2026-12-02)**: die Aspekt-Instruktions-Features ersetzen
+den DM-Call vollständig (f05 0.9363, bester Lauf der Reihe) — Stufe 2
+läuft als **R7.1** (Instruktion × Zentroiden), R3.5/G2 darin aufgegangen.
 Offene DM-Frage verlagert auf **R3.2m** (feingetunter multilingual-laya).
 
 Je Arm der Ablauf wie gehabt: Tuning mit Profil-Overlay (`--mode tuning
@@ -134,8 +137,8 @@ sind eine **eigene** Reranker-Gruppe, nicht die DM-Slots. Der Retrieval-Layer
 
 | ID | Setup | Status |
 |----|-------|--------|
-| R7.0 | 4 Aspekt-Instruktionen (**DE-Primär**, abgeleitet aus den DE-DM-Prompts) + Instruktions-Gruppe tunen (`tuning_config.yaml`: `instruction: true`) → direkt gegen **G1** (laya) und **R3.0** vergleichen — der eigentliche „brauchen wir laya?"-Test. EN nur als zusätzlicher Vergleichsrun, wenn DE signal | bereit, nach R3.0 |
-| R7.1 | Hybride Sieger-Kombi: Instruktions-Features + was Stufe 1 (R3.1/R3.2) gerechtfertigt hat | nach R7.0 |
+| R7.0 | 4 Aspekt-Instruktionen (**DE-Primär**, abgeleitet aus den DE-DM-Prompts) + Instruktions-Gruppe tunen (`tuning_config.yaml`: `instruction: true`) → direkt gegen **G1** (laya) und **R3.0** vergleichen — der eigentliche „brauchen wir laya?"-Test. EN nur als zusätzlicher Vergleichsrun, wenn DE signal | **Eval 2026-12-02 08:52: f05 0.9363** (tp=100, fp=4, fn=18, tn=16; Tuning 2026-12-02, 5000 Trials, best_f05 0.9387, f05_at_rec exakt reproduziert) — über R3.0 (0.9321, fp 4 statt 7, precision 96.2 % statt 93.9 %), gleichauf mit R3.1/Zentroiden (0.9363) und damit bester Lauf der Reihe. Laya-Frage endgültig beantwortet: Instruktions-Features ersetzen den DM-Call (Kosten 0, statt Generierungs-Call nur Embed-Calls). Nächster Schritt R7.1 |
+| R7.1 | Hybride Sieger-Kombi: Instruktions-Features + was Stufe 1 (R3.1/R3.2) gerechtfertigt hat | jetzt aktiv — positive Faktoren nach Stufe 1 + R7.0: Instruktion (R7.0) × Zentroiden (R3.1); DM entwertet |
 
 Hinweise: Ein Instruktions-Textwechsel ist ein Hard Signal → Eval-Cache-Rebuild
 je Wortlaut (EN-Variante nur als Folgelauf, falls DE Signal zeigt). Die

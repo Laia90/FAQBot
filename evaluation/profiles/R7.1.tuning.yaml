@@ -1,0 +1,8 @@
+# R7.1: Instruktions-Features + Zentroiden gemeinsam frisch tunen;
+# DM bleibt auf 0 gepinnt (entwertet).
+tune:
+  intent: true
+  keyword: true
+  decision_model: false
+  centroid: true
+  instruction: true
