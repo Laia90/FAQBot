@@ -27,7 +27,9 @@ def _settings(**overrides):
     base = {
         "RAG_TOP_K": 5,
         "NUMBER_OF_TURNS": 0,
-        "OLLAMA_MODEL": "test-model",
+        # Feldname wie im echten Settings-Objekt (kleingeschrieben) —
+        # siehe test_latency_features_works_against_real_settings.
+        "ollama_model": "test-model",
     }
     base.update(overrides)
     return SimpleNamespace(**base)
@@ -97,6 +99,21 @@ def test_dm_active_prompts_follow_nonzero_weights():
     assert features["dm_active_prompts"] == []
     assert features["dm_active"] is False
     assert features["decision_model"] is None
+
+
+def test_latency_features_works_against_real_settings():
+    """Regression: latency_features liest Felder vom ECHTEN Settings-Objekt.
+
+    Die anderen Tests nutzen SimpleNamespace-Stubs — damit rutschte
+    ``settings.OLLAMA_MODEL`` (Feld heißt ``ollama_model``) durch. Der
+    Test läuft ohne Snapshot-Stub gegen die echte Settings-Klasse und
+    schlägt bei jedem falsch geschriebenen Feldnamen fehl.
+    """
+    from app.config.settings import get_settings
+
+    features = run_db.latency_features(snapshot={}, settings=get_settings())
+    assert features["ollama_model"] == get_settings().ollama_model
+    assert features["rag_top_k"] == get_settings().RAG_TOP_K
 
 
 # ---------------------------------------------------------------

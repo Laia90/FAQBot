@@ -293,8 +293,7 @@ def latency_features(snapshot: dict | None = None,
         name for name, weight in zip(facet_names, facet_weights) if weight != 0
     ]
     aspects = [
-        str(pair[0]) for pair in (snapshot.get("aspect_instructions") or [])
-    ]
+        str(pair[0]) for pair in (snapshot.get("aspect_instructions") or [])    ]
     aspect_weights = [float(w) for w in (snapshot.get("instruction_weights") or [])]
     active_aspects = [
         name for name, weight in zip(aspects, aspect_weights) if weight != 0
@@ -306,7 +305,7 @@ def latency_features(snapshot: dict | None = None,
         "number_of_turns": int(settings.NUMBER_OF_TURNS),
         # Nur latenzrelevant, wenn generiert wird (dm_active betrifft den
         # Reranker-Call, ollama_model die Antwort-Generierung im /chat-Pfad).
-        "ollama_model": settings.OLLAMA_MODEL,
+        "ollama_model": settings.ollama_model,
         "embedding_model": snapshot.get("embedding_model"),
         "chroma_collection": snapshot.get("chroma_collection"),
         "intent_active": float(snapshot.get("intent_weight") or 0) != 0,
