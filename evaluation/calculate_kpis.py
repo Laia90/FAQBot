@@ -1095,7 +1095,11 @@ def generate_kpi_report(eval_dirs: Path | list[Path], run_id: str | None = None)
 
     matched_load: Path | None = None
     unverified_load: Path | None = None
-    for path in load_files:
+    # Neueste Datei zuerst: load_files ist mtime-aufsteigend sortiert — die
+    # Legacy-Fallback-Wahl soll den JÜNGSTEN signaturlosen Loadtest nehmen
+    # (sonst gewinnt der älteste CSV-Bestand und die zugehörigen Resources
+    # weichen von ihm ab; passierte 02.12. beim R7.0-KPI-Recompute).
+    for path in reversed(load_files):
         _db_run_id, meta = _meta_for_file(path)
         if meta.get("endpoint") and meta["endpoint"] != "quick":
             continue

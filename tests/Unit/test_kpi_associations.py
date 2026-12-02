@@ -382,3 +382,59 @@ def test_report_latency_matched_by_signature(tmp_path, monkeypatch,
     assert assoc["loadtest_run_id"] == "runold"
     assert report["files_analyzed"]["load_test"] == old_path.name
     assert report["latency"]["avg_response_time_ms"] == 100
+
+
+def test_legacy_loadtest_fallback_picks_newest_and_keeps_resources(
+    tmp_path, monkeypatch, no_live_kb,
+):
+    """Regression (02.12.): Der Legacy-Fallback wählte den ÄLTESTEN
+    signaturlosen Loadtest (mtime-aufsteigende Schleife) — die zugehörigen
+    Resources-Dateien des neueren Loadtests fielen dann unter den
+    Same-Run-Guard weg. Der Fallback muss den NEUESTEN Legacy-Loadtest
+    nehmen; dessen Resources müssen im Report landen.
+    """
+    import csv
+    import os
+
+    _write_results(tmp_path)
+
+    def _write_load(name: str, duration: str) -> Path:
+        path = tmp_path / name
+        with path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(
+                f, fieldnames=["Duration (ms)", "Elapsed Time (s)",
+                               "status_code"]
+            )
+            writer.writeheader()
+            writer.writerow({"Duration (ms)": duration,
+                             "Elapsed Time (s)": "1", "status_code": "200"})
+        return path
+
+    old_path = _write_load("load-test-quick-runold.csv", "100")
+    new_path = _write_load("load-test-quick-runnew.csv", "500")
+    os.utime(old_path, (1000000000, 1000000000))
+    os.utime(new_path, (2000000000, 2000000000))
+
+    resources = tmp_path / "load-test-quick-runnew-resources.csv"
+    with resources.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=[
+            "Resource", "CPU (%)", "Memory (MB)", "Memory (%)",
+        ])
+        writer.writeheader()
+        writer.writerow({"Resource": "chatbot.exe", "CPU (%)": "42.0",
+                         "Memory (MB)": "500", "Memory (%)": "30"})
+    os.utime(resources, (2000000000, 2000000000))
+
+    # Beide Loadtests Legacy (ohne Signatur) in der Run-DB.
+    monkeypatch.setattr(run_db, "latency_signature", lambda: "sig-x")
+    monkeypatch.setattr(run_db, "loadtest_run_meta", lambda: {})
+
+    report = calculate_kpis.generate_kpi_report(tmp_path)
+    assoc = report["latency_association"]
+    assert assoc["status"] == "unverified"
+    assert assoc["loadtest_run_id"] == "runnew"
+    assert report["files_analyzed"]["load_test"] == new_path.name
+    assert report["latency"]["avg_response_time_ms"] == 500
+    # Resources desselben Runs dürfen nicht mehr weggefiltert werden:
+    assert report["files_analyzed"]["resources"] == resources.name
+    assert report["resources"]["chatbot_exe_avg_cpu"] == pytest.approx(42.0)
