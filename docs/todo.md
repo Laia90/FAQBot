@@ -154,6 +154,9 @@ dorthin, statt eigene Run-Pläne zu duplizieren.
 
 ### 3.2 Teams-Anbindung
 
+Plan: `docs/teams-anbindung-plan.md` (Phasen A–D; m365agentsplayground
+als lokaler Teams-Ersatz, Umsetzung nach Go-Ahead). Kurzliste:
+
 - [ ] Produktionaler Kanal: Azure Bot Service → Microsoft Teams (adaptive
       Cards statt Chat-UI); klären, wie Datei-/Karten-Antworten transportiert
       werden
