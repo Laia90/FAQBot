@@ -1,4 +1,4 @@
-from app.services.chat_service import ChatService
+from app.services.quick_chat_service import QuickChatService
 from app.teams.models import TeamsMessage, TeamsResponse
 
 
@@ -6,7 +6,7 @@ class TeamsService:
 
     def __init__(
         self,
-        chat_service: ChatService,
+        chat_service: QuickChatService,
     ):
         self.chat_service = chat_service
 

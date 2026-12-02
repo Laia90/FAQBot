@@ -6,6 +6,8 @@ class TeamsMessage(BaseModel):
     user_id: str
     user_name: str
     text: str
+    service_url: str = ""
+    activity_id: str = ""
 
 
 class TeamsResponse(BaseModel):

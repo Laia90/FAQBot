@@ -42,6 +42,22 @@ Stand: 2026-12-02. Umsetzung erst nach Go-Ahead. Testersatz für Teams:
 Ergebnis von Phase A: ein lokal voll testbarer Teams-Bot mit der
 produktiven Quick-Pipeline — ohne Azure, ohne IT-Abhängigkeit.
 
+- **Phase-A-Befunde (2026-12-02, umgesetzt):**
+- Arbeitsmodus: **Default (Connector-Versand via `serviceUrl`)** — wie in
+  echtem Teams/Azure. Der gemockte Connector des Playgrounds nimmt Replies
+  für über die UI registrierte Conversations an; UI-Chats im Default-Modus
+  sind verifiziert. Synthetische Conversations (ohne UI-Session) werden mit
+  `ConversationNotFound`/`UserNotFound` abgewiesen — dafür existiert als
+  Test-Alternative **`--delivery-mode expectReplies`** (Reply-Activities im
+  HTTP-Response-Body, verpackt als `{"activities": [...]}`, das Feld liest
+  der Playground; nackter Activity-Body nur als Fallback bei fehlender
+  `serviceUrl`). Der Endpoint unterstützt beide Modi; End-to-End gegen die
+  laufende App in beiden Richtungen verifiziert.
+- Für die UI-Session im Playground: Playground mit
+  `agentsplayground start --app-endpoint http://localhost:8000/teams/messages
+  --channel-id emulator` starten (Default-Modus), UI unter
+  `http://localhost:56150`.
+
 ## Phase B — Adaptive Cards für die Antwort
 
 1. Antwortkarte: Frage/Bestätigung, Quellen (Entry-IDs/Titel), ggf.
