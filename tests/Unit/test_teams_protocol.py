@@ -122,6 +122,73 @@ def test_to_reply_activity_mirrors_sender_and_recipient():
     assert reply["replyToId"] == "act-1"
 
 
+# ------------------------------------------------------------------ Karten
+
+
+def accepted_response() -> TeamsResponse:
+    return TeamsResponse(
+        conversation_id="conv-1",
+        text="Die Antwort.",
+        accepted=True,
+        entry_id="FAQ-12",
+        question="Wie beantrage ich Urlaub?",
+        source="FAQ-Liste.csv",
+        confidence=0.91,
+    )
+
+
+def test_card_contains_question_answer_and_source():
+    from app.teams.mapper import TeamsMapper
+
+    card = TeamsMapper().build_card(accepted_response())
+
+    assert card["type"] == "AdaptiveCard"
+    assert card["version"] == "1.4"
+    texts = [block["text"] for block in card["body"]]
+    assert "Wie beantrage ich Urlaub?" in texts
+    assert "Die Antwort." in texts
+    assert any("FAQ-12" in t and "FAQ-Liste.csv" in t for t in texts)
+    assert card["body"][0]["weight"] == "Bolder"
+
+
+def test_fallback_card_is_plain_text_without_source():
+    from app.teams.mapper import TeamsMapper
+
+    card = TeamsMapper().build_card(
+        TeamsResponse(conversation_id="conv-1", text="Keine passende Antwort.")
+    )
+
+    assert len(card["body"]) == 1
+    assert card["body"][0]["text"] == "Keine passende Antwort."
+
+
+def test_reply_activity_carries_card_attachment_when_accepted():
+    from app.teams.mapper import TeamsMapper
+
+    reply = TeamsMapper().to_reply_activity(
+        accepted_response(), message_activity()
+    )
+
+    assert reply["attachments"][0][
+        "contentType"
+    ] == "application/vnd.microsoft.card.adaptive"
+    assert reply["attachments"][0]["content"]["type"] == "AdaptiveCard"
+    # Kein Duplikat: der Activity-Text bleibt leer, die Karte trägt den Inhalt.
+    assert reply["text"] == ""
+
+
+def test_reply_activity_has_no_attachment_on_fallback():
+    from app.teams.mapper import TeamsMapper
+    from app.teams.models import TeamsResponse
+
+    reply = TeamsMapper().to_reply_activity(
+        TeamsResponse(conversation_id="conv-1", text="Keine passende Antwort."),
+        message_activity(),
+    )
+
+    assert "attachments" not in reply
+
+
 # ---------------------------------------------------------------- Endpoint
 
 

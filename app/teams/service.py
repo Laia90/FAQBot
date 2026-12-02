@@ -1,3 +1,4 @@
+from app.models.quick_answer import QuickAnswer
 from app.services.quick_chat_service import QuickChatService
 from app.teams.models import TeamsMessage, TeamsResponse
 
@@ -15,12 +16,17 @@ class TeamsService:
         message: TeamsMessage,
     ) -> TeamsResponse:
 
-        answer = await self.chat_service.ask(
+        answer: QuickAnswer = await self.chat_service.ask_details(
             conversation_id=message.conversation_id,
             question=message.text,
         )
 
         return TeamsResponse(
             conversation_id=message.conversation_id,
-            text=answer,
+            text=answer.answer,
+            accepted=answer.accepted,
+            entry_id=answer.entry_id,
+            question=answer.question,
+            source=answer.source,
+            confidence=answer.confidence,
         )

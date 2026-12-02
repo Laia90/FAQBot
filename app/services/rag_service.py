@@ -10,6 +10,7 @@ from app.vectorstores.models import SearchResult
 from app.quality.answerability.answerability_gate import AnswerabilityGate
 from app.quality.ranking.reranker import Reranker
 from app.quality.models import RetrievalResult
+from app.models.quick_answer import QuickAnswer
 
 
 logger = logging.getLogger(__name__)
@@ -82,13 +83,16 @@ class RagService:
             self,
             question: str,
             eval: bool = False,
-    ) -> str | RetrievalResult:
+            details: bool = False,
+    ) -> str | RetrievalResult | QuickAnswer:
         """Return the accepted FAQ answer or fallback; optionally expose diagnostics.
 
         ``eval=True`` reicht das Flag an den Reranker durch: dort geht dann
         das volle DM-Prompt-Set in den Call (gewichtsunabhängige Raw-Scores
         für den Eval-Cache), während im Live-Betrieb (``eval=False``) nur die
         aktiven Prompts (Gewicht != 0) im Call landen.
+        ``details=True`` liefert zusätzlich Quellen-Felder aus der
+        Gate-Entscheidung (für Kanal-Karten); schließt ``eval`` aus.
         """
         logger.info("Retrieving top document for question: %s", question)
         answer = self.content_config.standard_fallback
@@ -127,7 +131,19 @@ class RagService:
                 feature_scores=feature_scores,
                 gate=decision,
             )
-        
+
+        if details:
+            document = decision.document
+            metadata = document.metadata if document else {}
+            return QuickAnswer(
+                answer=answer,
+                accepted=decision.accepted,
+                entry_id=document.id if document else "",
+                question=document.content if document else "",
+                source=str(metadata.get("source") or ""),
+                confidence=decision.confidence,
+            )
+
         return answer
     
     async def retrieve(

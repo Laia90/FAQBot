@@ -13,3 +13,8 @@ class TeamsMessage(BaseModel):
 class TeamsResponse(BaseModel):
     conversation_id: str
     text: str
+    accepted: bool = False
+    entry_id: str = ""
+    question: str = ""
+    source: str = ""
+    confidence: float = 0.0

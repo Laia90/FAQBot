@@ -1,4 +1,5 @@
 import logging
+from app.models.quick_answer import QuickAnswer
 from app.services.rag_service import RagService
 
 
@@ -22,3 +23,11 @@ class QuickChatService:
     ) -> str:
         """Return the best accepted FAQ answer or the configured fallback."""
         return await self.rag_service.quick_retrieve(question)
+
+    async def ask_details(
+        self,
+        conversation_id: str,
+        question: str,
+    ) -> QuickAnswer:
+        """Return the answer with source fields for channel formatting."""
+        return await self.rag_service.quick_retrieve(question, details=True)
