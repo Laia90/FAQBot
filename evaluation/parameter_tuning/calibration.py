@@ -69,6 +69,16 @@ def resolve_base_weights(cases: list[CaseCache], prompt_names: list[str]) -> dic
         "centroid_facet_weights": list(settings.CENTROID_FACET_WEIGHTS),
         "centroid_bonus": settings.CENTROID_MATCH_BONUS,
         "centroid_penalty": settings.CENTROID_MATCH_PENALTY,
+        # Instruktions-Features (R7): ohne diese Schlüssel rekonstruiert
+        # die Kalibrierung frischer Builds die Matrix OHNE Instruktions-
+        # Features, während der Live-Reranker sie angewandt hat — die
+        # Kalibrierung scheitert dann mit Vielfachen der Aspekt-Beiträge
+        # (passiert R7.1, 02.12.). Semantik wie in resolve_env_weights.
+        "instruction_weights": list(settings.INSTRUCTION_ASPECT_WEIGHTS),
+        "instruction_threshold": settings.INSTRUCTION_MATCH_THRESHOLD,
+        "instruction_margin": settings.INSTRUCTION_MATCH_MARGIN,
+        "instruction_bonus": settings.INSTRUCTION_MATCH_BONUS,
+        "instruction_penalty": settings.INSTRUCTION_MATCH_PENALTY,
     }
 
 
