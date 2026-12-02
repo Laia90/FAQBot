@@ -189,6 +189,180 @@ def test_reply_activity_has_no_attachment_on_fallback():
     assert "attachments" not in reply
 
 
+# ------------------------------------------------- Text-Cleaning (Teams)
+
+
+def test_clean_text_strips_at_mention_and_decodes_entities():
+    from app.teams.mapper import TeamsMapper
+
+    raw = "<at>FAQ-Bot</at> Wie &amp; wo beantrage ich Urlaub?"
+    assert TeamsMapper.clean_text(raw) == "Wie & wo beantrage ich Urlaub?"
+
+
+def test_clean_text_rejects_control_characters():
+    from app.teams.mapper import TeamsMapper
+
+    assert TeamsMapper.clean_text("Frage\x00mit Steuerzeichen") is None
+
+
+def test_clean_text_rejects_overlong_question():
+    from app.teams.mapper import TeamsMapper
+
+    long_text = "x" * 501
+    assert TeamsMapper.clean_text(long_text) is None
+    assert TeamsMapper.clean_text("x" * 500) is not None
+
+
+def test_clean_text_rejects_whitespace_only():
+    from app.teams.mapper import TeamsMapper
+
+    assert TeamsMapper.clean_text("   ") is None
+
+
+def test_from_payload_carries_cleaned_text():
+    from app.teams.mapper import TeamsMapper
+
+    message = TeamsMapper().from_payload(
+        message_activity(text="<at>FAQ-Bot</at> Urlaub &amp; Feiertage?")
+    )
+    assert message.text == "Urlaub & Feiertage?"
+
+
+# --------------------------------------------------- Bot-Join / Welcome
+
+
+def bot_join_activity(**overrides) -> dict:
+    activity = {
+        "type": "conversationUpdate",
+        "serviceUrl": "http://connector.local/",
+        "from": {"id": "channel", "role": "user"},
+        "recipient": {"id": "bot-1", "name": "FAQ-Bot"},
+        "conversation": {"id": "conv-1"},
+        "membersAdded": [{"id": "bot-1", "name": "FAQ-Bot"}],
+    }
+    activity.update(overrides)
+    return activity
+
+
+def test_bot_join_detected_only_for_bot_member():
+    from app.teams.mapper import TeamsMapper
+
+    assert TeamsMapper.is_bot_join(bot_join_activity())
+    assert not TeamsMapper.is_bot_join(
+        bot_join_activity(membersAdded=[{"id": "user-1"}])
+    )
+    assert not TeamsMapper.is_bot_join(
+        bot_join_activity(type="message", text="hi")
+    )
+
+
+def test_endpoint_sends_welcome_on_bot_join(stubs):
+    client, service, sender = stubs
+
+    response = client.post("/teams/messages", json=bot_join_activity())
+
+    assert response.status_code == 200
+    assert service.calls == []
+    assert len(sender.calls) == 1
+    _, _, welcome = sender.calls[0]
+    assert welcome["type"] == "message"
+    assert "FAQ-Bot" in welcome["text"]
+    assert "attachments" not in welcome
+
+
+def test_endpoint_ignores_user_join_without_welcome(stubs):
+    client, service, sender = stubs
+
+    response = client.post(
+        "/teams/messages",
+        json=bot_join_activity(membersAdded=[{"id": "user-1"}]),
+    )
+
+    assert response.status_code == 200
+    assert sender.calls == []
+
+
+# --------------------------------------------------- Typing-Indicator
+
+
+def test_endpoint_sends_typing_before_reply_in_connector_mode(stubs):
+    client, service, sender = stubs
+
+    response = client.post("/teams/messages", json=message_activity())
+
+    assert response.status_code == 200
+    assert len(sender.calls) == 2
+    typing_url, typing_conversation, typing_activity = sender.calls[0]
+    assert typing_activity["type"] == "typing"
+    assert typing_conversation == "conv-1"
+    assert sender.calls[1][2]["type"] == "message"
+
+
+def test_endpoint_skips_typing_when_disabled(stubs, monkeypatch):
+    from app.config.settings import get_settings
+
+    client, service, sender = stubs
+    monkeypatch.setattr(get_settings(), "TEAMS_TYPING_INDICATOR", False)
+
+    response = client.post("/teams/messages", json=message_activity())
+
+    assert response.status_code == 200
+    assert len(sender.calls) == 1
+    assert sender.calls[0][2]["type"] == "message"
+
+
+def test_typing_failure_does_not_break_the_reply(stubs, monkeypatch):
+    from app.teams.reply_sender import ReplySendError
+
+    client, service, sender = stubs
+
+    calls = {"count": 0}
+
+    async def fail_first_send(service_url, conversation_id, reply):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise ReplySendError("typing fehlgeschlagen")
+
+    monkeypatch.setattr(sender, "send_reply", fail_first_send)
+
+    response = client.post("/teams/messages", json=message_activity())
+
+    assert response.status_code == 200
+    assert calls["count"] == 2
+
+
+# ------------------------------------------------- Async-Modus (Phase C)
+
+
+def test_async_mode_returns_200_and_sends_reply_in_background(stubs, monkeypatch):
+    from app.config.settings import get_settings
+
+    client, service, sender = stubs
+    monkeypatch.setattr(get_settings(), "TEAMS_ASYNC_REPLY", True)
+
+    response = client.post("/teams/messages", json=message_activity())
+
+    # TestClient führt BackgroundTasks vor der Rückkehr aus — deterministisch.
+    assert response.status_code == 200
+    assert len(service.calls) == 1
+    assert len(sender.calls) == 2  # typing + reply
+
+
+def test_async_mode_not_used_for_expect_replies(stubs, monkeypatch):
+    from app.config.settings import get_settings
+
+    client, service, sender = stubs
+    monkeypatch.setattr(get_settings(), "TEAMS_ASYNC_REPLY", True)
+
+    response = client.post(
+        "/teams/messages",
+        json=message_activity(deliveryMode="expectReplies"),
+    )
+
+    body = response.json()
+    assert body["activities"][0]["type"] == "message"
+
+
 # ---------------------------------------------------------------- Endpoint
 
 
@@ -201,8 +375,8 @@ def test_endpoint_processes_message_via_connector(stubs):
     assert response.content == b""
     assert len(service.calls) == 1
     assert service.calls[0].text == "Wie beantrage ich Urlaub?"
-    assert len(sender.calls) == 1
-    sent_url, sent_conversation, sent_reply = sender.calls[0]
+    assert len(sender.calls) == 2  # typing + reply
+    sent_url, sent_conversation, sent_reply = sender.calls[1]
     assert sent_url == "http://connector.local/"
     assert sent_conversation == "conv-1"
     assert sent_reply["type"] == "message"
@@ -269,12 +443,10 @@ def test_endpoint_returns_200_when_reply_delivery_fails(stubs, monkeypatch):
 
     client, service, sender = stubs
 
-    async def failing_send(self, service_url, conversation_id, reply):
+    async def failing_send(service_url, conversation_id, reply):
         raise ReplySendError("connector down")
 
-    monkeypatch.setattr(
-        "app.api.teams.BotConnectorSender.send_reply", failing_send
-    )
+    monkeypatch.setattr(sender, "send_reply", failing_send)
 
     response = client.post("/teams/messages", json=message_activity())
 

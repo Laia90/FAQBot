@@ -1,10 +1,14 @@
 import logging
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse, Response
+from starlette.background import BackgroundTask
 
+from app.config.settings import get_settings
 from app.dependencies.teams import get_reply_sender, get_teams_service
-from app.teams.mapper import TeamsMapper
+from app.teams.auth import BotTokenValidator, TeamAuthError, get_bot_token_validator
+from app.teams.mapper import TeamsMapper, WELCOME_TEXT
+from app.teams.models import TeamsResponse
 from app.teams.reply_sender import BotConnectorSender, ReplySendError
 from app.teams.service import TeamsService
 
@@ -18,18 +22,118 @@ router = APIRouter(
 mapper = TeamsMapper()
 
 
-@router.post("/messages")
+async def _require_bot_token(
+    authorization: str | None = Header(default=None),
+    validator: BotTokenValidator = Depends(get_bot_token_validator),
+) -> None:
+    """Validate the MSA token unless TEAMS_BOT_AUTH=off (Dev/Playground)."""
+
+    if get_settings().TEAMS_BOT_AUTH == "off":
+        return
+    try:
+        validator.validate(authorization)
+    except TeamAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+async def _process_and_send(
+    message,
+    source_activity: dict,
+    service: TeamsService,
+    sender: BotConnectorSender,
+) -> None:
+    """Run the pipeline and push the reply proactively (async mode)."""
+
+    try:
+        response = await service.process_message(message)
+        reply = mapper.to_reply_activity(response, source_activity)
+        await sender.send_reply(
+            service_url=message.service_url,
+            conversation_id=message.conversation_id,
+            reply=reply,
+        )
+    except ReplySendError:
+        logger.exception(
+            "Teams-Reply fehlgeschlagen (conversation=%s)",
+            message.conversation_id,
+        )
+    except Exception:
+        logger.exception(
+            "Teams-Pipeline fehlgeschlagen (conversation=%s)",
+            message.conversation_id,
+        )
+
+
+@router.post("/messages", dependencies=[Depends(_require_bot_token)])
 async def receive_message(
     payload: dict = Body(...),
     service: TeamsService = Depends(get_teams_service),
     sender: BotConnectorSender = Depends(get_reply_sender),
 ):
 
+    settings = get_settings()
+
+    if mapper.is_bot_join(payload):
+        # Begrüßung, wenn der Bot einer Konversation hinzugefügt wird.
+        if payload.get("serviceUrl"):
+            welcome = mapper.to_reply_activity(
+                TeamsResponse(
+                    conversation_id=payload.get("conversation", {}).get("id", ""),
+                    text=WELCOME_TEXT,
+                ),
+                payload,
+            )
+            try:
+                await sender.send_reply(
+                    service_url=payload.get("serviceUrl", ""),
+                    conversation_id=payload.get("conversation", {}).get("id", ""),
+                    reply=welcome,
+                )
+            except ReplySendError:
+                logger.exception("Teams-Welcome fehlgeschlagen")
+        return Response(status_code=200)
+
     if not mapper.is_processable_activity(payload):
         # Protokollkonforme Quittung für alle Nicht-Frage-Activities.
         return Response(status_code=200)
 
     message = mapper.from_payload(payload)
+
+    # Typing-Indicator: best effort vor der Pipeline, ein Versagen ist
+    # kein Grund, die Antwort nicht zu liefern. Nur im Connector-Modus —
+    # expectReplies-Kanäle bekommen die Antwort im Response-Body.
+    if (
+        settings.TEAMS_TYPING_INDICATOR
+        and message.service_url
+        and payload.get("deliveryMode") != "expectReplies"
+    ):
+        try:
+            await sender.send_reply(
+                service_url=message.service_url,
+                conversation_id=message.conversation_id,
+                reply=mapper.build_typing_activity(payload),
+            )
+        except ReplySendError:
+            logger.info(
+                "Typing-Indicator nicht sendbar (conversation=%s)",
+                message.conversation_id,
+            )
+
+    # Async-Modus: sofort quittieren, Pipeline im Hintergrund, Reply proaktiv
+    # (experimentell; nur im Connector-Modus möglich — expectReplies braucht
+    # die Antwort im Response-Body).
+    if (
+        settings.TEAMS_ASYNC_REPLY
+        and message.service_url
+        and payload.get("deliveryMode") != "expectReplies"
+    ):
+        return Response(
+            status_code=200,
+            background=BackgroundTask(
+                _process_and_send, message, payload, service, sender
+            ),
+        )
+
     response = await service.process_message(message)
     reply = mapper.to_reply_activity(response, payload)
 

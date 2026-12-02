@@ -36,6 +36,23 @@ class Settings(BaseSettings):
     # für Produktion setzen).
     AUTH_SESSION_SECRET: str = ""
 
+    # Teams-Bot-Kanal (Bot Framework). TEAMS_BOT_AUTH: off (Entwicklung/
+    # Playground — Requests werden nicht auf MSA-Token geprüft) | required
+    # (Produktion: Signatur + Issuer/Audience gegen die Bot-Framework-
+    # OpenID-Keys prüfen; benötigt TEAMS_MICROSOFT_APP_ID).
+    TEAMS_BOT_AUTH: str = "off"
+    # App-ID der Azure-Bot-Registrierung (Audience des MSA-Tokens).
+    TEAMS_MICROSOFT_APP_ID: str = ""
+    # Typing-Activity an den Kanal schicken, bevor die Pipeline läuft.
+    TEAMS_TYPING_INDICATOR: bool = True
+    # Experimentell: Request sofort quittieren, Pipeline im Hintergrund
+    # ausführen und die Reply proaktiv nachschieben (löst das 5s-Budget-
+    # Problem; erst mit echtem Kanal verifizieren, default aus).
+    TEAMS_ASYNC_REPLY: bool = False
+    # Query-Vorfilter am Teams-Eingang (Teil des Injection-Schutzes):
+    # längere Fragen und solche mit Steuerzeichen werden nicht verarbeitet.
+    TEAMS_MAX_QUERY_LENGTH: int = 500
+
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "gemma:2b"
     ollama_num_threads: str = "4"

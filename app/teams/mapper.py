@@ -1,10 +1,45 @@
+from html import unescape
+import re
+
+from app.config.settings import get_settings
 from app.teams.models import TeamsMessage, TeamsResponse
 
 ADAPTIVE_CARD_CONTENT_TYPE = "application/vnd.microsoft.card.adaptive"
 
+# Teams markiert Bot-Erwähnungen in Kanälen mit <at>Botname</at>.
+_AT_MENTION = re.compile(r"<at>.*?</at>", re.IGNORECASE | re.DOTALL)
+# Steuerzeichen außer Whitespace (Injection-Vorfilter).
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+WELCOME_TEXT = (
+    "Hallo! Ich bin der FAQ-Bot und beantworte Fragen aus der internen "
+    "Faq-Wissensbasis. Stell mir einfach eine Frage."
+)
+
 
 class TeamsMapper:
     """Map between Bot Framework Activities and the internal Teams models."""
+
+    @staticmethod
+    def clean_text(text: str) -> str | None:
+        """Normalize a Teams message for the retrieval pipeline.
+
+        Entfernt Bot-Erwähnungen (<at>-Tags, nur in Kanälen), dekodiert
+        HTML-Entities (Teams sendet &amp; &lt; &#39; ...) und verwirft
+        Fragen mit Steuerzeichen oder Überlänge (Injection-/Missbrauchs-
+        vorfilter). ``None`` = nicht verarbeitbar.
+        """
+
+        settings = get_settings()
+        cleaned = unescape(_AT_MENTION.sub(" ", text))
+        if _CONTROL_CHARS.search(cleaned):
+            return None
+        cleaned = cleaned.strip()
+        if not cleaned:
+            return None
+        if len(cleaned) > settings.TEAMS_MAX_QUERY_LENGTH:
+            return None
+        return cleaned
 
     @staticmethod
     def is_processable_activity(payload: dict) -> bool:
@@ -12,15 +47,25 @@ class TeamsMapper:
 
         Everything else (conversationUpdate, typing, ping, ...) is
         acknowledged but not processed. Activities sent by the bot itself
-        (role "bot") are skipped to break echo loops.
+        (role "bot") are skipped to break echo loops; the query prefilter
+        (clean_text) rejects overlong/control-char texts.
         """
 
         if payload.get("type") != "message":
             return False
         if payload.get("from", {}).get("role") == "bot":
             return False
-        text = payload.get("text") or ""
-        return bool(text.strip())
+        return TeamsMapper.clean_text(payload.get("text") or "") is not None
+
+    @staticmethod
+    def is_bot_join(payload: dict) -> bool:
+        """True für conversationUpdate, bei dem der Bot selbst hinzukommt."""
+
+        if payload.get("type") != "conversationUpdate":
+            return False
+        bot_id = payload.get("recipient", {}).get("id", "")
+        members = payload.get("membersAdded", [])
+        return any(m.get("id") == bot_id for m in members if m)
 
     def from_payload(
         self,
@@ -34,10 +79,33 @@ class TeamsMapper:
             conversation_id=conversation.get("id", ""),
             user_id=user.get("id", ""),
             user_name=user.get("name", ""),
-            text=payload.get("text", ""),
+            text=self.clean_text(payload.get("text", "")) or "",
             service_url=payload.get("serviceUrl", ""),
             activity_id=payload.get("id", ""),
         )
+
+    def build_typing_activity(
+        self,
+        source_activity: dict,
+    ) -> dict:
+        """Build a typing Activity („schreibt …") addressed to the user."""
+
+        bot = source_activity.get("recipient", {})
+        user = source_activity.get("from", {})
+
+        return {
+            "type": "typing",
+            "from": {
+                "id": bot.get("id", ""),
+                "name": bot.get("name", "FAQ-Bot"),
+            },
+            "conversation": {"id": source_activity.get("conversation", {}).get("id", "")},
+            "recipient": {
+                "id": user.get("id", ""),
+                "name": user.get("name", ""),
+            },
+            "replyToId": source_activity.get("id", ""),
+        }
 
     def build_card(
         self,
