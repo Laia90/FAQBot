@@ -474,6 +474,12 @@ class FAQHealthCheckService:
             return
         try:
             settings = get_settings()
+            report.chroma_collection = settings.CHROMA_COLLECTION
+            # Fingerprint über die geprüften Entry-IDs (enthalten den
+            # Content-Hash, "ID:hash") — identisch zum DB-Eintrag in
+            # _record_health_check_in_db; macht die JSON-Datei
+            # selbstbeschreibend (Zuordnung Collection ↔ Check).
+            report.collection_fingerprint = run_db.collection_fingerprint(entry_ids)
             report.last_import_fingerprint = run_db.latest_collection_fingerprint(
                 collection_name=settings.CHROMA_COLLECTION,
             )

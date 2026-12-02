@@ -971,6 +971,25 @@ def calculate_knowledge_base_kpis(
 # COMBINED REPORT
 # ============================================
 
+def live_kb_fingerprint() -> tuple[str | None, str | None]:
+    """(Collection-Name, Inhalts-Fingerprint) der aktuellen Live-KB.
+
+    Fehlertolerant: ``(None, None)`` ohne Store/Settings — der Report wird
+    dann nur über die Run-DB assoziiert. Zum Testen monkeypatchbar.
+    """
+    try:
+        from app.config.settings import get_settings
+        from app.vectorstores.chroma import ChromaVectorStore
+
+        collection = get_settings().CHROMA_COLLECTION
+        fingerprint = run_db.collection_fingerprint(
+            (ChromaVectorStore().get() or {}).get("ids") or []
+        )
+        return collection, fingerprint
+    except Exception:
+        return None, None
+
+
 def generate_kpi_report(eval_dirs: Path | list[Path], run_id: str | None = None) -> dict:
     """Generate comprehensive KPI report from evaluation directories.
 
@@ -988,6 +1007,11 @@ def generate_kpi_report(eval_dirs: Path | list[Path], run_id: str | None = None)
         resources_files.extend(eval_dir.glob('*-resources.csv'))
         health_files.extend(eval_dir.glob("health_check_*.json"))
 
+    # Die -Resources-Variante matcht den load-Test-Glob, enthält aber nur
+    # CPU/Memory-Samples (keine Duration-Spalte). Gewinnt sie als neueste
+    # "Loadtest"-Datei, fallen alle Latenz-KPIs auf 0 ms (Bug vom 01.12.).
+    load_files = [p for p in load_files if not p.name.endswith('-resources.csv')]
+
     # Neueste Dateien je Gruppe — nach mtime (Ankunftszeit), nicht
     # lexikographisch: Freizügig benannte CSVs (z. B. "tuned-de") sortieren
     # sich sonst hinter alle Timestamp-Namen und verrechnen veraltete Läufe.
@@ -1003,39 +1027,258 @@ def generate_kpi_report(eval_dirs: Path | list[Path], run_id: str | None = None)
         raise ValueError(f"No evaluation files found in {[str(d) for d in eval_dirs]} "
                          "(need at least load-test-*.csv or results_*.csv)")
     
-    latest_load = load_files[-1]
+    latest_load = load_files[-1] if load_files else None
     latest_results = results_files[-1]
     latest_resources = resources_files[-1] if resources_files else None
     latest_health = health_files[-1] if health_files else None
-    
-    if not run_id and load_files:
-        run_id = latest_load.stem.replace('load-test-quick-', '')
-    
+
+    # Run-Konsistenz: Loadtest- und Resources-CSV tragen die Run-ID im
+    # Dateinamen (load-test-quick-<runid>[-resources]); weichen sie ab,
+    # gehören Latenz- und Resource-KPIs zu unterschiedlichen Läufen.
+    kpi_warnings: list[str] = []
+
+    def _file_run_id(path: Path) -> str:
+        stem = path.stem.replace('load-test-quick-', '')
+        return stem[:-len('-resources')] if stem.endswith('-resources') else stem
+
+    load_run_id = _file_run_id(latest_load) if latest_load else None
+    if latest_resources and load_run_id is not None \
+            and _file_run_id(latest_resources) != load_run_id:
+        kpi_warnings.append(
+            f"Run-Mismatch: Loadtest '{latest_load.name}' (run {load_run_id}) und "
+            f"Resources '{latest_resources.name}' "
+            f"(run {_file_run_id(latest_resources)}) stammen aus unterschiedlichen "
+            "Läufen — Latenz und Ressourcenwerte sind nicht einem gemeinsamen "
+            "Run zuzuordnen."
+        )
+
+    if not run_id and load_run_id:
+        run_id = load_run_id
+
+    # ------------------------------------------------------------
+    # Latenz-Assoziation: gehört der Loadtest zu DIESER Konfiguration?
+    #
+    # Erwartung ist die Latenz-Signatur der aktuellen Settings (der KPI-Lauf
+    # startet unmittelbar nach dem Quality-Run mit identischem Profil-Env).
+    # Gematcht wird unter den Loadtest-CSVs mit Endpunkt 'quick' (der
+    # geplante Produktiv-Pfad; generative Arme haben inkompatible Latenz und
+    # werden nie zugeordnet). Legacy-Loadtests ohne Signatur in der Run-DB
+    # zählen als „unverifiziert" — nutzbar, aber gekennzeichnet. Fehlt jeder
+    # passende Loadtest, bleiben die Latenz-KPIs leer und der Composite-
+    # Score wird auf die verbleibenden 70 Punkte reskaliert.
+    # ------------------------------------------------------------
+    expected_signature = (
+        run_db.latency_signature() if run_db is not None else ""
+    )
+    association = {
+        "status": "missing",
+        "expected_signature": expected_signature,
+        "loadtest_run_id": None,
+        "actual_signature": None,
+        "reason": "",
+    }
+    load_meta = run_db.loadtest_run_meta() if run_db is not None else {}
+
+    def _meta_for_file(path: Path) -> tuple[str | None, dict]:
+        """Run-DB-Metadaten zu einer Loadtest-Datei finden.
+
+        Der Dateiname trägt bei mehreren Thread-Stufen
+        ``<run_id>-threads-<n>-<i>`` — exakte oder Präfix-Zuordnung.
+        """
+        file_run = _file_run_id(path)
+        if file_run in load_meta:
+            return file_run, load_meta[file_run]
+        for db_run_id, meta in load_meta.items():
+            if file_run.startswith(db_run_id + "-"):
+                return db_run_id, meta
+        return None, {}
+
+    matched_load: Path | None = None
+    unverified_load: Path | None = None
+    for path in load_files:
+        _db_run_id, meta = _meta_for_file(path)
+        if meta.get("endpoint") and meta["endpoint"] != "quick":
+            continue
+        actual = meta.get("latency_signature") or ""
+        if actual == expected_signature:
+            matched_load = path
+            association.update(
+                status="matched",
+                loadtest_run_id=_file_run_id(path),
+                actual_signature=actual,
+            )
+            break
+        if actual == "" and unverified_load is None:
+            unverified_load = path
+    if matched_load is None and unverified_load is not None:
+        matched_load = unverified_load
+        association.update(
+            status="unverified",
+            loadtest_run_id=_file_run_id(unverified_load),
+            reason=(
+                "Loadtest ohne Latenz-Signatur in der Run-DB (Legacy) — "
+                "Zuordnung zur aktuellen Konfiguration nicht belegt."
+            ),
+        )
+        kpi_warnings.append(
+            "Latenzdaten unverifiziert: der verwendete Loadtest trägt keine "
+            "Latenz-Signatur (vor der Einführung gelaufen); die Zuordnung "
+            "zur aktuellen Konfiguration ist nicht belegt."
+        )
+    if matched_load is not None:
+        load_run_id = _file_run_id(matched_load)
+        latest_load = matched_load
+        if not run_id:
+            run_id = load_run_id
+    else:
+        association["reason"] = (
+            "Kein Quick-Loadtest mit passender Latenz-Signatur gefunden — "
+            "Latenz-KPIs entfallen; Loadtest mit dieser Konfiguration nötig."
+        )
+        kpi_warnings.append(
+            "Keine assoziierbaren Latenzdaten: kein Quick-Loadtest mit der "
+            "Latenz-Signatur dieser Konfiguration gefunden (Loadtest nur "
+            "wiederholen, wenn sich latenzrelevante Konfiguration ändert)."
+        )
+
+    # ------------------------------------------------------------
+    # KB-Assoziation: beschreibt der Health-Check die Collection des
+    # Quality-Runs? Health-Checks laufen legitim auch gegen Kandidaten-KBs
+    # (Health-Gate vor dem Import, mehrere Versuche möglich) — die mtime
+    # der neuesten Datei sagt nichts darüber, WELCHE Collection geprüft
+    # wurde. Entscheidend ist der Inhalts-Fingerprint ("ID:content-hash"
+    # der Entry-IDs): Erwartet wird der KB-Stand des Quality-Runs bzw.
+    # (da der KPI-Lauf unmittelbar danach mit unveränderter KB startet)
+    # der Live-Stand. Legacy-Checks ohne Fingerprint in der Run-DB zählen
+    # als „unverifiziert", fehlt jeder passende Check bleiben die KB-KPIs
+    # leer statt einer fremden KB unterschieben zu werden.
+    # ------------------------------------------------------------
+    expected_collection, expected_kb_fingerprint = live_kb_fingerprint()
+    if expected_kb_fingerprint is None:
+        kpi_warnings.append(
+            "KB-Fingerprint konnte nicht live bestimmt werden — "
+            "Health-Check-Assoziation nur über die Run-DB."
+        )
+    kb_association = {
+        "status": "missing",
+        "expected_collection": expected_collection,
+        "expected_fingerprint": expected_kb_fingerprint,
+        "healthcheck_run_id": None,
+        "actual_fingerprint": None,
+        "reason": "",
+    }
+    matched_health: Path | None = None
+    unverified_health: Path | None = latest_health
+    hc_by_file: dict[str, dict] = {}
+    if run_db is not None and expected_kb_fingerprint:
+        hc_by_file = {
+            Path(hc["report_path"]).name: hc
+            for hc in run_db.health_check_meta().values()
+            if hc.get("report_path")
+        }
+        candidates = [
+            (hc.get("started_at") or "", hc_run_id, hc)
+            for hc_run_id, hc in run_db.health_check_meta().items()
+            if hc.get("collection_fingerprint") == expected_kb_fingerprint
+        ]
+        if candidates:
+            candidates.sort()
+            _started, hc_run_id, hc = candidates[-1]
+            matched_health = Path(hc["report_path"]) if hc.get("report_path") \
+                else latest_health
+            kb_association.update(
+                status="matched",
+                healthcheck_run_id=hc_run_id,
+                actual_fingerprint=hc.get("collection_fingerprint"),
+            )
+            hc_report = hc.get("report") or {}
+            if hc.get("status") and hc["status"] != "PASS":
+                kpi_warnings.append(
+                    f"Health-Check dieser KB: {hc['status']} — die KB-KPIs "
+                    "zeigen echte Probleme der vom Run verwendeten Collection."
+                )
+            if hc_report.get("source_matches_last_import") is False:
+                kpi_warnings.append(
+                    "KB-Stand entspricht nicht der aktuellen CSV-Quelle "
+                    "(source_matches_last_import=false) — die Evaluation "
+                    "lief gegen einen älteren Datenstand."
+                )
+
+    if matched_health is not None:
+        latest_health = matched_health
+    elif unverified_health is not None and not (
+        unverified_health.name in hc_by_file
+    ):
+        # Legacy-Check (vor der Fingerprint-Ära, kein DB-Eintrag): Daten
+        # anzeigen, aber als nicht belegt kennzeichnen.
+        kb_association.update(
+            status="unverified",
+            reason=(
+                "Health-Check ohne Collection-Fingerprint in der Run-DB "
+                "(Legacy) — Zuordnung zur Run-Collection nicht belegt."
+            ),
+        )
+        kpi_warnings.append(
+            "KB-Status unverifiziert: der verwendete Health-Check trägt "
+            "keinen Collection-Fingerprint; er könnte einer anderen "
+            "(z. B. nicht ingesteten Kandidaten-)KB gelten."
+        )
+    else:
+        # DB kennt den Check, aber sein Fingerprint gehört zu einer anderen
+        # KB (z. B. nicht ingesteter Health-Gate-Kandidat) — nicht verwenden.
+        latest_health = None
+        kb_association["reason"] = (
+            "Kein Health-Check mit passendem Collection-Fingerprint — "
+            "KB-KPIs entfallen statt einer fremden KB zugeordnet zu werden."
+        )
+        kpi_warnings.append(
+            "Keine assoziierbaren KB-Daten: kein Health-Check zur "
+            "Collection dieses Runs gefunden (Health-Gate-Kandidaten "
+            "zählen nicht)."
+        )
+
     kpis = {
         'run_id': run_id,
         'generated_at': datetime.now().isoformat(),
+        'warnings': kpi_warnings,
+        'latency_association': association,
+        'kb_association': kb_association,
         'files_analyzed': {
-            'load_test': str(latest_load.name),
+            'load_test': str(latest_load.name) if matched_load else None,
             'results': str(latest_results.name),
             'resources': str(latest_resources.name) if latest_resources else None,
             'health_check': str(latest_health.name) if latest_health else None,
         },
-        'latency': calculate_latency_kpis(latest_load),
+        'latency': (
+            calculate_latency_kpis(latest_load)
+            if matched_load else {}
+        ),
         'quality': calculate_quality_kpis(latest_results),
-        'knowledge_base': calculate_knowledge_base_kpis(latest_health),
+        'knowledge_base': (
+            calculate_knowledge_base_kpis(latest_health)
+            if latest_health else {}
+        ),
     }
-    
-    # Add resource stats separately
-    if latest_resources:
+
+    # Add resource stats separately (nur zum gematchten Loadtest — fremde
+    # Resource-Samples würden dem Quality-Run falsche Werte unterschieben).
+    if matched_load and latest_resources and _file_run_id(latest_resources) == load_run_id:
         kpis['resources'] = calculate_resource_kpis(latest_resources)
         # Also add convenience copy to latency for backward compatibility
         res = kpis['resources']
-    
-    # Composite health score (0-100)
+
+    # Composite health score (0-100); fehlt die Latenz, wird auf die
+    # verbleibenden 70 Punkte (Qualität + Confidence) reskaliert, damit
+    # fehlende Daten den Score nicht künstlich abwerten.
     quality_score = (kpis['quality']['overall_precision'] * 25 + kpis['quality']['overall_f05'] * 25)
-    latency_score = max( 0,(1 - kpis['latency']['p95_response_time_ms'] / 500)) * 30
     confidence_score = (kpis['quality']['gate_precision'] * 20)
-    kpis['composite_health_score'] = round(quality_score + latency_score + confidence_score, 1)
+    if matched_load:
+        latency_score = max( 0,(1 - kpis['latency']['p95_response_time_ms'] / 500)) * 30
+        kpis['composite_health_score'] = round(quality_score + latency_score + confidence_score, 1)
+    else:
+        kpis['composite_health_score'] = round(
+            (quality_score + confidence_score) / 70 * 100, 1
+        )
 
     # Run-DB: KPI-Snapshot als Werte archivieren (fehlertolerant).
     if run_db is not None:

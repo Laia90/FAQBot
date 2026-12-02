@@ -13,8 +13,10 @@ Important script settings:
 - profiler_output_path / profiler_output_format: Profiler output settings
 """
 
+import argparse
 import csv
 import httpx
+import json
 import os
 import asyncio
 import signal
@@ -34,7 +36,7 @@ from evaluation import run_db  # noqa: E402 - Run-DB-Logbuch (fehlertolerant)
 endpoints = {
              "chat": f"{base_url}/chat",
              "quick": f"{base_url}/chat/quick",
-             "stream": f"{base_url}/stream"
+             "stream": f"{base_url}/chat/stream"
              }
 
 def load_workload_cases(path: Path = WORKLOAD_FILE) -> list[dict[str, str]]:
@@ -47,6 +49,29 @@ def load_workload_cases(path: Path = WORKLOAD_FILE) -> list[dict[str, str]]:
             missing = ", ".join(sorted(missing_columns))
             raise ValueError(f"Workload CSV is missing required columns: {missing}.")
         return list(reader)
+
+
+def parse_thread_spec(spec: str) -> list[int]:
+    """Thread-Angabe parsen: '4' → [4], '1-4' → [1,2,3,4], '1,2,4' → [1,2,4]."""
+    values: list[int] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo_text, _, hi_text = part.partition("-")
+            lo, hi = int(lo_text), int(hi_text)
+            if lo < 1 or hi < lo:
+                raise ValueError(f"Invalid thread range: {part!r}")
+            values.extend(range(lo, hi + 1))
+        else:
+            value = int(part)
+            if value < 1:
+                raise ValueError(f"Thread count must be at least one: {part!r}")
+            values.append(value)
+    if not values:
+        raise ValueError("No thread counts given.")
+    return sorted(set(values))
 
 message_options = {
     "unknown_simple": "Hello",
@@ -221,10 +246,14 @@ async def loop_requests(
     repeats: int,
     profiler_output_path: str,
     profiler_output_format: str,
+    scenario_id: str | None = None,
 ) -> list[dict]:
     reqs = build_requests(thread_range, endpoints, messages, conversation_ids, repeats)
     server = None
-    scenario_id = uuid.uuid4().hex
+    # Dateinamen tragen diese ID (load-test-<endpoint>-<scenario_id>.csv) —
+    # mit der Run-DB-Run-ID kann calculate_kpis Loadtest-Datei und Run
+    # eindeutig zuordnen. Ohne Vorgabe: Zufalls-ID (Legacy-Verhalten).
+    scenario_id = scenario_id or uuid.uuid4().hex
     thread_values = list(dict.fromkeys(thread_range))
 
     for thread_index, num_threads in enumerate(thread_values):
@@ -284,18 +313,59 @@ async def loop_requests(
 
 
 async def main() -> None:
-    messages = load_workload_cases()
-    selected_endpoints = [endpoints["quick"]]
-    thread_range = range(4, 5)
-    conversation_ids = [0]
-    repeats = 10
+    parser = argparse.ArgumentParser(
+        description="Loadtest-Runner: tastet Chat-Endpunkte unter Last ab."
+    )
+    parser.add_argument(
+        "--endpoint",
+        action="append",
+        choices=sorted(endpoints),
+        dest="endpoints",
+        help="Zu testender Endpunkt (mehrfach angebbar). Default: quick.",
+    )
+    parser.add_argument(
+        "--threads",
+        default="4",
+        help="Thread-Zahlen als Bereich oder Liste, z.B. '1-4' oder '1,2,4'. "
+        "Default: 4.",
+    )
+    parser.add_argument(
+        "--repeats",
+        type=int,
+        default=10,
+        help="Wiederholungen je Anfrage (Default: 10).",
+    )
+    args = parser.parse_args()
 
-    for endpoint in selected_endpoints:
-        endpoint_name = next(
-            name for name, url in endpoints.items() if url == endpoint
-        )
+    selected_names = args.endpoints or ["quick"]
+    thread_range = parse_thread_spec(args.threads)
+    repeats = args.repeats
+    if repeats < 1:
+        parser.error("--repeats must be at least one")
+
+    messages = load_workload_cases()
+    conversation_ids = [0]
+
+    # Latenz-Signatur + Endpunkt in die Run-DB schreiben, damit
+    # calculate_kpis Quality-Läufe den passenden Loadtest zuordnen kann.
+    try:
+        latency_signature = run_db.latency_signature()
+    except Exception as ex:  # fehlertolerant: Loadtest läuft auch ohne Signatur
+        print(f"  run-db: latency signature not recorded ({ex}).")
+        latency_signature = ""
+
+    for endpoint_name in selected_names:
+        endpoint = endpoints[endpoint_name]
         csv_path = str(EVAL_OUTPUT / f"load-test-{endpoint_name}.csv")
-        run_id = run_db.start_run("loadtest", notes=endpoint_name)
+        notes = json.dumps(
+            {
+                "endpoint": endpoint_name,
+                "latency_signature": latency_signature,
+                "threads": list(thread_range),
+                "repeats": repeats,
+            }
+        )
+        run_id = run_db.start_run("loadtest", notes=notes)
         try:
             await loop_requests(
                 thread_range=thread_range,
@@ -305,6 +375,7 @@ async def main() -> None:
                 repeats=repeats,
                 profiler_output_path=csv_path,
                 profiler_output_format="csv",
+                scenario_id=run_id,
             )
         except Exception:
             run_db.finish_run(run_id, "failed")

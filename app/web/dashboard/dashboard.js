@@ -41,6 +41,11 @@
     }
 
     function fmtPercent(v, d = 1) { return (v * 100).toFixed(d) + '%'; }
+    // Margins sind Score-Differenzen (unbegrenzte Skala), keine Anteile —
+    // als Prozent formatiert entstehen Scheinwerte > 100 %.
+    function fmtScore(v, d = 3) {
+        return (typeof v === 'number' && !Number.isNaN(v)) ? v.toFixed(d) : '-';
+    }
     function fmtMs(v) { return Math.round(v) + ' ms'; }
     function fmtNum(v) { return Math.round(v).toLocaleString(CONFIG.locale); }
     function fmtDate(iso) {
@@ -95,6 +100,20 @@
 
     function sectionHeading(title, subtitle) {
         return `<h3 class="section-heading">${title}<span class="sub">${subtitle}</span></h3>`;
+    }
+
+    // Latenz-Assoziation: gehört der Loadtest zur Konfiguration des
+    // Quality-Runs? (latency_association aus dem KPI-Report)
+    function associationBadge(assoc) {
+        const status = (assoc && assoc.status) || 'missing';
+        const reason = assoc && assoc.reason ? String(assoc.reason) : '';
+        if (status === 'matched') {
+            return `<div class="metric-status good">Latenzdaten passend zur Konfiguration</div>`;
+        }
+        if (status === 'unverified') {
+            return `<div class="metric-status warn" title="${reason}">Latenzdaten unverifiziert (Legacy-Loadtest)</div>`;
+        }
+        return `<div class="metric-status bad" title="${reason}">Keine Latenzdaten zu dieser Konfiguration — Loadtest nötig</div>`;
     }
 
     function verdictHtml(rating, headline, details = []) {
@@ -179,6 +198,7 @@
 
         body.innerHTML = `
             ${sectionHeading('Latenz', 'Antwortzeiten')}
+            ${associationBadge(data.latency_association)}
             <div class="metrics-grid" style="grid-template-columns: repeat(3, 1fr);">
                 ${metricBox('Avg', fmtMs(lat.avg_response_time_ms || 0), getStatus(lat.avg_response_time_ms, THRESHOLDS.latencyAvg))}
                 ${metricBox('P95', fmtMs(lat.p95_response_time_ms || 0), getStatus(lat.p95_response_time_ms, THRESHOLDS.latencyP95))}
@@ -325,22 +345,37 @@
         const kb = data.knowledge_base || {};
         const body = el('kbBody');
 
+        // Vokabular des Health-Checks: PASS | FAIL (siehe faq_health_check);
+        // 'OK' bleibt aus Kompatibilität zu älteren Reports enthalten.
         const statusMap = {
+            'PASS': { class: 'good', msg: 'Keine Probleme erkannt' },
             'OK': { class: 'good', msg: 'Keine Probleme erkannt' },
             'WARNING': { class: 'warn', msg: 'Einige Probleme gefunden' },
             'FAIL': { class: 'bad', msg: 'Kritische Probleme im Knowledge Base' }
         };
-        const s = statusMap[kb.status || 'WARNING'] || statusMap['WARNING'];
+        const s = statusMap[kb.status || 'PASS'] || statusMap['WARNING'];
+
+        // KB-Assoziation: stammt der Health-Check von der Collection des
+        // Runs? (kb_association aus dem KPI-Report)
+        let assocHtml = '';
+        const assoc = data.kb_association || {};
+        const assocStatus = assoc.status || 'missing';
+        if (assocStatus === 'unverified') {
+            assocHtml = `<div class="metric-status warn" title="${assoc.reason || ''}">Health-Check unverifiziert (Legacy) — Collection-Zuordnung nicht belegt</div>`;
+        } else if (assocStatus !== 'matched') {
+            assocHtml = `<div class="metric-status bad" title="${assoc.reason || ''}">Kein Health-Check zur Collection dieses Runs</div>`;
+        }
 
         body.innerHTML = `
             <div class="kb-header ${s.class}">
                 <div class="kb-status-badge">${s.msg}</div>
+                ${assocHtml}
             </div>
             <div class="metrics-grid" style="grid-template-columns: repeat(4, 1fr);">
                 ${metricBox('Duplicate Pairs', kb.duplicate_pairs || 0, { class: 'neutral', label: '-' })}
                 ${metricBox('Affected Entries', kb.affected_entries || 0, { class: 'neutral', label: '-' })}
                 ${metricBox('Low Margin Entries', kb.low_margin_entries || 0, { class: 'neutral', label: '-' })}
-                ${metricBox('Avg Margin', fmtPercent(kb.avg_margin || 0, 3), getStatus(kb.avg_margin, { good: 0.25, warn: 0.15, dir: 'up' }))}
+                ${metricBox('Avg Margin', fmtScore(kb.avg_margin), getStatus(kb.avg_margin, { good: 0.25, warn: 0.15, dir: 'up' }))}
             </div>
         `;
     }
@@ -352,9 +387,9 @@
         body.innerHTML = `
             ${sectionHeading('Margin Analysis', 'Trennschärfe der Scores')}
             <div class="metrics-grid" style="grid-template-columns: repeat(3, 1fr);">
-                ${metricBox('Chroma Margin Separation', fmtPercent(q.chroma_margin_separation || 0, 3), { class: 'neutral', label: '-' })}
-                ${metricBox('Reranker Margin Separation', fmtPercent(q.reranker_margin_separation || 0, 3), { class: 'neutral', label: '-' })}
-                ${metricBox('Margin Separation Gain', fmtPercent(q.margin_separation_gain || 0, 3), { class: 'neutral', label: '-' })}
+                ${metricBox('Chroma Margin Separation', fmtScore(q.chroma_margin_separation), { class: 'neutral', label: '-' })}
+                ${metricBox('Reranker Margin Separation', fmtScore(q.reranker_margin_separation), { class: 'neutral', label: '-' })}
+                ${metricBox('Margin Separation Gain', fmtScore(q.margin_separation_gain), { class: 'neutral', label: '-' })}
             </div>
 
             ${sectionHeading('Gate Details', 'Gate Metriken')}

@@ -436,6 +436,19 @@ def _record_quality_run_in_db(case_results, cases, settings, weights) -> None:
 
     counts = {"tp": tp, "fp": fp, "fn": fn, "wrong": wrong, "tn": tn}
 
+    # KB-Inhaltsstand des Laufs pinnen (Hash über die sortierten Entry-IDs
+    # inkl. Content-Hash): Basis für die Health-Check-Assoziation im
+    # KPI-Report. Fehlertolerant — ohne Store/Lesefehler läuft der Run weiter.
+    collection_fingerprint = None
+    try:
+        from app.vectorstores.chroma import ChromaVectorStore
+
+        collection_fingerprint = run_db.collection_fingerprint(
+            (ChromaVectorStore().get() or {}).get("ids") or []
+        )
+    except Exception as ex:  # pragma: no cover - reine Vorsicht
+        print(f"  run-db: collection fingerprint not recorded ({ex}).")
+
     try:
         run_id = run_db.start_run(
             "quality",
@@ -449,6 +462,7 @@ def _record_quality_run_in_db(case_results, cases, settings, weights) -> None:
                 },
             ),
             collection_name=settings.CHROMA_COLLECTION,
+            collection_fingerprint=collection_fingerprint,
             # Varianten-Tag des Runners (evaluation/profiles/*.env über
             # evaluate.py --profile) — Zuordnung KPI ↔ Konfiguration.
             notes=os.environ.get("EVAL_PROFILE") or None,

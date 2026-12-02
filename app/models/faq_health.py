@@ -96,6 +96,12 @@ class FAQHealthCheckReport(BaseModel):
     source_fingerprint: str | None = None
     last_import_fingerprint: str | None = None
     source_matches_last_import: bool | None = None
+    # Geprüfte Collection: Name + Inhalts-Fingerprint des Stores, auf dem
+    # dieser Check lief. Health-Checks können gegen Kandidaten-KBs laufen
+    # (Health-Gate vor dem Import) — ohne diese Angaben wäre der Check
+    # keiner Collection zuzuordnen.
+    chroma_collection: str | None = None
+    collection_fingerprint: str | None = None
 
     class Config:
         arbitrary_types_allowed = True

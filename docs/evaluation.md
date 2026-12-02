@@ -2,6 +2,19 @@
 
 Die automatische Evaluation dient dazu, Änderungen an Retrieval, Reranking und Answerability-Gate anhand fester Datensätze zu vergleichen. Sie ist von den Integration-Smoke-Tests getrennt.
 
+**Scope-Notiz — was evaluiert wird (und was nicht):** Die Qualitäts-Evaluation
+misst ausschließlich die RAG-Schicht (Chroma-Retrieval, Reranker,
+Answerability-Gate) über `RagService.quick_retrieve` — ohne LLM, ohne
+Konversationshistorie. Diese Schicht ist für alle Endpunkte identisch
+(`/chat/quick` liefert den FAQ-Text direkt, `/chat` gibt denselben Kontext an
+das generative Modell), daher gelten die Qualitäts-KPIs für beide Pfade.
+**Nicht** evaluiert wird bislang die Generierung selbst: ob das LLM (z. B.
+gemma) dem Retrieval-Kontext treu bleibt (Faithfulness), halluziniert oder
+die FAQ-Antwort verwässert. Sobald der generative Pfad produktiv genutzt
+wird, muss dafür ein eigener Eval-Arm gebaut werden (z. B. LLM-as-judge über
+die generierten Antworten). Latenz wird je Endpunkt im Loadtest getrennt
+gemessen (siehe Latenz-Signatur/KPI-Assoziation unten).
+
 ## Voraussetzungen und Eingaben
 
 - Aus dem Repository-Stamm `code` starten.
@@ -65,6 +78,14 @@ Der Lasttest kann den lokalen Uvicorn-Prozess starten und wieder beenden. Er ist
 python -m evaluation.evaluate --mode latency
 ```
 
+Direkt aufrufen lässt sich der Runner mit Endpunkt-/Last-Auswahl (Default: `quick`, 4 Threads, 10 Wiederholungen):
+
+```powershell
+python -m evaluation.request_looper --endpoint quick --threads 1-4 --repeats 10
+```
+
+`--endpoint` ist mehrfach angebbar (`chat`, `quick`, `stream`); generative Arme haben eigene Latenzprofile und werden nie dem Quick-Produktivpfad zugeordnet.
+
 Nur vorhandene Berichte neu zusammenfassen:
 
 ```powershell
@@ -79,7 +100,25 @@ python -m evaluation.calculate_kpis `
     --output ..\eval\output\kpis-manual.json
 ```
 
-Die KPI-Auswahl verwendet jeweils die **neueste** (mtime- sortierte) passende Ergebnisdatei im Eingabeordner. Vermische daher keine Läufe unterschiedlicher Konfiguration, wenn du Metriken vergleichen möchtest.
+Die KPI-Auswahl verwendet für die Ergebnis-CSVs weiterhin die neueste (mtime-sortierte) passende Datei. Loadtest- und Health-Check-Zuordnung laufen dagegen **assoziativ** (siehe unten) — vermische dennoch keine Läufe unterschiedlicher Konfiguration in einem Ordner.
+
+## KPI-Assoziation: Latenz-Signatur und KB-Fingerprint
+
+Ein KPI-Report darf Metriken nur dann einem Quality-Run unterschieben, wenn sie nachweislich dazugehören. Zwei Assoziationen stellen das sicher:
+
+**Latenz (Loadtest ↔ Quality-Run).** Jeder Loadtest-Run schreibt bei Start eine *Latenz-Signatur* in die Run-DB (`runs.notes` als JSON: Endpunkt + Signatur + Thread-Stufen). Die Signatur ist ein Hash über die *latenzrelevanten* Konfiguration: aktive Features (Intent/Keyword/DM/Zentroid/Instruktion — jeweils ≠ 0 oder nicht), das aktive DM-Prompt-Set, Embedding-Modell, Collection, `RAG_TOP_K`, `NUMBER_OF_TURNS`, `OLLAMA_MODEL`. Bewusst **nicht** enthalten: Gewichts-Magnituden, Bonus/Penalty-Werte, Gate-Thresholds, Query-Instruktion — sie ändern die Aufrufstruktur nicht. `calculate_kpis` wählt den Quick-Loadtest mit passender Signatur statt der neuesten Datei:
+
+- `matched` — Signatur stimmt; Latenz-KPIs fließen ein.
+- `unverifiziert` — Legacy-Loadtest ohne Signatur in der Run-DB; Daten werden genutzt, aber mit Warnung gekennzeichnet.
+- `fehlt` — kein passender Loadtest; Latenz-KPIs entfallen, der Composite-Score wird auf die verbleibenden 70 Punkte (Qualität + Confidence) reskaliert. Ein Loadtest ist nur nötig, wenn sich latenzrelevante Konfiguration ändert.
+
+**KB-Stand (Health-Check ↔ Quality-Run).** Health-Checks laufen legitim auch gegen Kandidaten-KBs (Health-Gate vor dem Import — ein Update wird erst nach bestandenem Check ingestet, was mehrere Checks brauchen kann). Die mtime der neuesten Check-Datei sagt daher nichts darüber, *welche* Collection geprüft wurde. Entscheidend ist der Inhalts-Fingerprint (`ID:content-hash` der Entry-IDs; im Health-Check-JSON als `chroma_collection` + `collection_fingerprint`, in der Run-DB pro Check). Quality-Runs pinnen ihren KB-Stand (`runs.collection_fingerprint`); `calculate_kpis` wählt den Check mit passendem Fingerprint:
+
+- `matched` — Fingerprint stimmt. Warnung, wenn der Check `FAIL`/`WARNING` ist oder `source_matches_last_import=false` (KB älter als die CSV-Quelle).
+- `unverifiziert` — Legacy-Check ohne Fingerprint in der Run-DB; Daten werden genutzt, aber mit Warnung.
+- `fehlt` — nur Checks fremder Stände vorhanden (z. B. nicht ingesteter Kandidat); KB-KPIs entfallen, statt einer fremden KB zugeordnet zu werden.
+
+Beide Assoziationen stehen im KPI-Report als `latency_association` bzw. `kb_association` (mit erwarteter/tatsächlicher Signatur/Fingerprint und Grund) und werden im Dashboard als Statuszeile gezeigt.
 
 ## Gesamtablauf
 

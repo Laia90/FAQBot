@@ -254,6 +254,155 @@ def config_hash(snapshot: dict, extra: dict | None = None) -> str:
     return canonical_hash(material)
 
 
+# ------------------------------------------------------------------
+# Latenz-Signatur: was beeinflusst die Latenz eines Loadtest-Laufs?
+#
+# Reine Gewichts-Magnituden, Bonus/Penalty und Gate-Thresholds ändern die
+# Latenz NICHT (sie kalkulieren nur mit bestehenden Rohwerten). Latenz-
+# relevant ist, WELCHE Features überhaupt Arbeit machen: ein Gewicht, der
+# auf 0 geht, schaltet einen Call/eine Berechnung ab. Die Signatur fasst
+# genau das zusammen — Loadtest- und Quality-Runs tragen sie in ihren
+# runs.notes (JSON), calculate_kpis assoziiert darüber.
+# ------------------------------------------------------------------
+
+def latency_features(snapshot: dict | None = None,
+                     settings=None) -> dict:
+    """Latenzrelevante Feature-Flags aus einem weights_snapshot() ableiten.
+
+    ``snapshot=None`` baut den Snapshot live (lazy import — eval_lib
+    importiert run_db, daher kein Modul-Level-Import). ``RAG_TOP_K``,
+    ``NUMBER_OF_TURNS`` und ``OLLAMA_MODEL`` stehen nicht im Snapshot und
+    kommen aus den Settings; die Funktion deshalb immer ZUM Lauf-Zeitpunkt
+    aufrufen, nie nachträglich auf alten Zeilen rekonstruieren.
+    """
+    if snapshot is None:
+        from evaluation.eval_lib import weights_snapshot  # lazy (Zirkel)
+
+        snapshot = weights_snapshot()
+    settings = settings or get_settings()
+
+    dm_weights = [float(w) for w in (snapshot.get("dm_weights") or [])]
+    dm_prompts = [str(p) for p in (snapshot.get("decision_model_prompts") or [])]
+    # Reihenfolge wie im Snapshot: Prompts parallel zu den DM-Gewichten.
+    active_dm_prompts = [
+        prompt for prompt, weight in zip(dm_prompts, dm_weights) if weight != 0
+    ]
+    facet_names = [str(n) for n in (snapshot.get("centroid_facet_names") or [])]
+    facet_weights = [float(w) for w in (snapshot.get("centroid_facet_weights") or [])]
+    active_facets = [
+        name for name, weight in zip(facet_names, facet_weights) if weight != 0
+    ]
+    aspects = [
+        str(pair[0]) for pair in (snapshot.get("aspect_instructions") or [])
+    ]
+    aspect_weights = [float(w) for w in (snapshot.get("instruction_weights") or [])]
+    active_aspects = [
+        name for name, weight in zip(aspects, aspect_weights) if weight != 0
+    ]
+
+    dm_active = any(w != 0 for w in dm_weights)
+    features = {
+        "rag_top_k": int(settings.RAG_TOP_K),
+        "number_of_turns": int(settings.NUMBER_OF_TURNS),
+        # Nur latenzrelevant, wenn generiert wird (dm_active betrifft den
+        # Reranker-Call, ollama_model die Antwort-Generierung im /chat-Pfad).
+        "ollama_model": settings.OLLAMA_MODEL,
+        "embedding_model": snapshot.get("embedding_model"),
+        "chroma_collection": snapshot.get("chroma_collection"),
+        "intent_active": float(snapshot.get("intent_weight") or 0) != 0,
+        "keyword_active": float(snapshot.get("kw_weight") or 0) != 0,
+        "dm_active": dm_active,
+        # Im Live-Betrieb geht nur das aktive Prompt-Set in den DM-Call —
+        # die Liste (nicht nur das Flag) ist also die eigentliche Last.
+        "dm_active_prompts": active_dm_prompts,
+        "decision_model": snapshot.get("decision_model") if dm_active else None,
+        "centroid_active_facets": active_facets,
+        "centroid_dm_fallback": bool(snapshot.get("centroid_dm_fallback")),
+        "instruction_active_aspects": active_aspects,
+        # Nicht latenzrelevant, aber zur Absicherung dokumentiert aus:
+        # Gewichts-Magnituden, Bonus/Penalty, Thresholds/Margins, Floor,
+        # Query-Instruktion (gleiche Call-Anzahl, nur anderer Text),
+        # content_config-Digest (Wortlaut, keine Call-Muster).
+    }
+    return features
+
+
+def latency_signature(snapshot: dict | None = None, settings=None) -> str:
+    """Kompakter Hash der latenzrelevanten Konfiguration (siehe oben)."""
+    return canonical_hash(latency_features(snapshot, settings))
+
+
+def run_notes_payload(notes: str | None) -> dict:
+    """runs.notes sicher als JSON lesen (Legacy: Klartext → {})."""
+    if not notes:
+        return {}
+    try:
+        payload = json.loads(notes)
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def loadtest_run_meta(path: Path | None = None) -> dict[str, dict]:
+    """run_id → Metadaten aller Loadtest-Runs (Endpoint, Signatur, Status).
+
+    Basis für die KPI-Assoziation: die Loadtest-CSVs tragen die run_id im
+    Dateinamen, hier stehen Endpunkt und Latenz-Signatur dazu. Legacy-Runs
+    (ohne Signatur in notes) liefern leere Werte und werden von
+    calculate_kpis als „unverifiziert" behandelt.
+    """
+    try:
+        with closing(_connect(path)) as conn:
+            rows = conn.execute(
+                "SELECT run_id, notes, status FROM runs WHERE kind = 'loadtest'"
+            ).fetchall()
+    except sqlite3.Error:
+        return {}
+    meta: dict[str, dict] = {}
+    for run_id, notes, status in rows:
+        payload = run_notes_payload(notes)
+        meta[run_id] = {
+            "endpoint": str(payload.get("endpoint") or ""),
+            "latency_signature": str(payload.get("latency_signature") or ""),
+            "status": status or "",
+        }
+    return meta
+
+
+def health_check_meta(path: Path | None = None) -> dict[str, dict]:
+    """run_id → Metadaten aller Health-Check-Runs (Collection, Fingerprint).
+
+    Basis für die KB-Assoziation im KPI-Report: Health-Checks können auf
+    Kandidaten-KBs laufen (Health-Gate vor dem Import, mehrere Versuche
+    möglich) — der Inhalts-Fingerprint der geprüften Collection entscheidet,
+    welcher Check zu einem Quality-Run passt, nicht die mtime der Datei.
+    Der Report-Pfad steckt in ``runs.notes``.
+    """
+    try:
+        with closing(_connect(path)) as conn:
+            rows = conn.execute(
+                """SELECT r.run_id, r.notes, r.started_at,
+                          h.collection_name, h.collection_fingerprint,
+                          h.n_docs, h.status, h.report
+                   FROM runs r JOIN health_checks h ON h.run_id = r.run_id"""
+            ).fetchall()
+    except sqlite3.Error:
+        return {}
+    meta: dict[str, dict] = {}
+    for run_id, notes, started_at, collection_name, fingerprint, n_docs, \
+            status, report in rows:
+        meta[run_id] = {
+            "collection_name": collection_name or "",
+            "collection_fingerprint": fingerprint or "",
+            "n_docs": n_docs,
+            "status": status or "",
+            "started_at": started_at,
+            "report_path": notes or "",
+            "report": run_notes_payload(report) or {},
+        }
+    return meta
+
+
 def collection_fingerprint(ids) -> str | None:
     """sha256 über die sortierten FAQ-Dokument-IDs.
 
@@ -307,13 +456,16 @@ def now() -> str:
 
 def start_run(kind: str, *, path: Path | None = None, golden_hash: str | None = None,
               inputs_hash: str | None = None, config_hash: str | None = None,
-              collection_name: str | None = None, seed: int | None = None,
+              collection_name: str | None = None,
+              collection_fingerprint: str | None = None, seed: int | None = None,
               notes: str | None = None, description: str | None = None) -> str | None:
     """Lege eine ``running``-Zeile an; liefert die run_id (oder ``None``).
 
     ``notes`` trägt die maschinellen Tags (Profil, Study-Name), ``description``
     die freitextliche Menschen-Lesbar-Erklärung, was der Lauf untersuchen
-    sollte (``--note`` bzw. ``EVAL_DESCRIPTION``).
+    sollte (``--note`` bzw. ``EVAL_DESCRIPTION``). ``collection_fingerprint``
+    pinnt den KB-Inhaltsstand des Laufs (Hash über die sortierten Entry-IDs
+    inkl. Content-Hash) — Basis für die Health-Check-Assoziation.
     """
     import uuid
 
@@ -325,11 +477,13 @@ def start_run(kind: str, *, path: Path | None = None, golden_hash: str | None = 
             conn.execute(
                 "INSERT INTO runs (run_id, kind, started_at, status, app_version,"
                 " code_digest, git_commit, git_dirty, golden_hash, inputs_hash,"
-                " config_hash, collection_name, seed, notes, description)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " config_hash, collection_name, collection_fingerprint, seed,"
+                " notes, description)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (run_id, kind, now(), "running", settings.app_version,
                  code_digest(), commit, dirty, golden_hash, inputs_hash,
-                 config_hash, collection_name, seed, notes, description),
+                 config_hash, collection_name, collection_fingerprint, seed,
+                 notes, description),
             )
             conn.commit()
         return run_id
