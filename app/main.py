@@ -71,6 +71,11 @@ if not _session_secret:
     import secrets as _secrets
 
     _session_secret = _secrets.token_urlsafe(48)
+# CSRF-Stand: bewusst KEINE expliziten CSRF-Tokens. same_site="lax" blockt
+# Cross-Site-POSTs vom Browser; geschützte POSTs (Admin, Chat) sind außerdem
+# durch require_roles abgedeckt. Falls später Cross-Site-POSTs erlaubt werden
+# müssen oder SameSite im Ziel-Browser-Setup nicht greift: CSRF-Middleware
+# (z.B. starlette-csrf) nachziehen — Entscheidung dokumentiert statt implizit.
 app.add_middleware(SessionMiddleware, secret_key=_session_secret, same_site="lax")
 app.middleware("http")(logging_middleware)
 app.middleware("http")(profiler.profile)

@@ -13,5 +13,7 @@ python-dotenv==1.2.2
 itsdangerous==2.2.0
 # Form-Parsing (Login-Formular, Auth-Phase 2)
 python-multipart==0.0.34
+# ID-Token-Validierung (Entra-OIDC-Adapter, Auth-Phase 3; crypto = RS256/JWKS)
+pyjwt[crypto]==2.12.1
 uvicorn[standard]==0.51.0
 optuna==5.0.0

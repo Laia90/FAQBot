@@ -38,6 +38,8 @@ certifi==2026.6.17
     #   httpx
     #   kubernetes
     #   requests
+cffi==2.1.1
+    # via cryptography
 charset-normalizer==3.4.9
     # via requests
 chromadb==1.5.9
@@ -55,6 +57,8 @@ colorama==0.4.6
     #   typer
 colorlog==6.12.0
     # via optuna
+cryptography==51.0.0
+    # via pyjwt
 durationpy==0.10
     # via kubernetes
 fastapi==0.139.2
@@ -182,6 +186,8 @@ psutil==7.2.2
     # via -r requirements.in
 pybase64==1.4.3
     # via chromadb
+pycparser==3.12
+    # via cffi
 pydantic==2.13.4
     # via
     #   -r requirements.in
@@ -197,6 +203,8 @@ pydantic-settings==2.14.2
     #   chromadb
 pygments==2.20.0
     # via rich
+pyjwt[crypto]==2.12.1
+    # via -r requirements.in
 pypika==0.51.1
     # via chromadb
 pyproject-hooks==1.2.0

@@ -9,10 +9,12 @@ class Settings(BaseSettings):
     app_name: str = "FAQ-Bot"
     # Versions-Konvention: MINOR-Bump (drittes Feld: Abweichung fein) vor
     # jedem Tuning-/Eval-Lauf, wenn sich Verhalten oder Konfiguration geändert
-    # haben. Die Run-DB (eval/output/runs.db) joint Quality- und Loadtest-Runs
-    # über app_version + config_hash — eine nicht erhöhte Version macht
-    # Läufe fälschlich vergleichbar. Der code_digest in der DB warnt
-    # zusätzlich, wenn der Quellcode sich bei gleicher Version geändert hat.
+    # haben — der operative Wert steht in der .env (überschreibt diesen
+    # Fallback). Die Run-DB (eval/output/runs.db) joint Quality- und
+    # Loadtest-Runs über app_version + config_hash — eine nicht erhöhte
+    # Version macht Läufe fälschlich vergleichbar. Der code_digest in der DB
+    # warnt zusätzlich, wenn der Quellcode sich bei gleicher Version geändert
+    # hat.
     app_version: str = "0.3.0"
 
     # Rollenbasierte Authentifizierung. Backend: off (Dev/Eval-Bypass, volle
@@ -25,6 +27,10 @@ class Settings(BaseSettings):
     AZURE_CLIENT_ID: str = ""
     AZURE_CLIENT_SECRET: str = ""
     AZURE_REDIRECT_URI: str = ""
+    # Optional: JSON-Mapping Entra-Gruppen-Object-IDs → App-Rolle, z.B.
+    # {"<guid>": "admin"}. App-Roles aus dem roles-Claim gelten immer;
+    # dieses Mapping ergänzt Rollen für Setup ohne App-Roles.
+    AZURE_GROUP_ROLE_MAP: str = ""
     # Signatur-Schlüssel der Session-Cookies (Portal-Login). Leer = zufällig
     # pro Prozessstart (Sessions überleben dann keinen Neustart — Dev ok,
     # für Produktion setzen).

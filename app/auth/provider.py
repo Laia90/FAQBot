@@ -5,8 +5,8 @@
 - ``off``  — Bypass (lokale Dev/Eval; alle Rollen, kein Netz-Check)
 - ``mock`` — Test-/Integrationsbetrieb: Identität aus dem Header
   ``X-Mock-Identity: name:rolle1,rolle2``
-- ``oidc`` — OIDC/JWT gegen Entra (Adapter folgt, sobald die
-  App-Registrierung steht; Config: AZURE_*)
+- ``oidc`` — OIDC/JWT gegen Entra (Adapter: app/auth/oidc.py; Config: AZURE_*,
+  Portal-Login via /auth/login → /auth/callback, API per Bearer-Token)
 - ``ldap`` — Bind gegen AD/LDAPS (Adapter folgt, falls diese Entscheidung
   fällt)
 
@@ -72,10 +72,9 @@ def get_identity_provider() -> IdentityProvider:
     if backend == "mock":
         return MockIdentityProvider()
     if backend == "oidc":
-        raise NotImplementedError(
-            "AUTH_BACKEND=oidc: Adapter folgt, sobald die Entra-App-Registrierung "
-            "vorliegt (AZURE_TENANT_ID/CLIENT_ID setzen)."
-        )
+        from app.auth.oidc import OidcProvider
+
+        return OidcProvider()
     if backend == "ldap":
         raise NotImplementedError(
             "AUTH_BACKEND=ldap: Adapter folgt, falls die Verbindung über "

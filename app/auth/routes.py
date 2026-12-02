@@ -1,16 +1,21 @@
 """Login-Fläche des Portals: whoami, Login (backendabhängig), Logout.
 
 Der Flow ist backendagnostisch — heute füllt das Mock-Backend die Session
-(Formular), später der OIDC-Callback (Entra) bzw. der LDAP-Login. Die
-Router/Rollenprüfung lesen nur die Session-Identity (siehe dependencies).
+(Formular), der OIDC-Adapter den Entra-Authorization-Code-Flow
+(/auth/login → Entra → /auth/callback). Die Router/Rollenprüfung lesen nur
+die Session-Identity (siehe dependencies).
 """
 
 from __future__ import annotations
+
+import html
+import secrets
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.auth.identity import KNOWN_ROLES, ROLE_CHAT, Identity
+from app.auth.oidc import OidcConfig, OidcAuthenticator, TokenValidationError
 from app.auth.session import clear_identity, load_identity, store_identity
 from app.config.settings import get_settings
 
@@ -93,6 +98,8 @@ async def login_page(request: Request):
     backend = get_settings().AUTH_BACKEND.strip().lower()
     if backend == "off" or load_identity(_session(request)) is not None:
         return RedirectResponse("/", status_code=303)
+    if backend == "oidc":
+        return _oidc_login_redirect(request)
     if backend == "mock":
         return HTMLResponse(_LOGIN_PAGE.format(default_name="Tester"))
     return HTMLResponse(
@@ -101,6 +108,86 @@ async def login_page(request: Request):
         f"implementiert ({backend}).</p>",
         status_code=501,
     )
+
+
+# Zustände des OIDC-Flows leben in der Session (kein Server-State nötig):
+# state schützt gegen CSRF, nonce gegen Replay des ID-Tokens.
+_OIDC_STATE_KEY = "oidc_state"
+_OIDC_NONCE_KEY = "oidc_nonce"
+
+
+def _oidc_login_redirect(request: Request) -> RedirectResponse:
+    """Baut den Entra-Redirect für den Authorization-Code-Flow.
+
+    Fehlende Entra-Konfiguration → 501 (App-Registrierung noch nicht
+    durchgeführt), nicht 500.
+    """
+    try:
+        config = OidcConfig.from_settings()
+    except ValueError as exc:
+        return HTMLResponse(
+            "<!doctype html><meta charset='utf-8'>"
+            f"<p style='font-family: sans-serif'>OIDC-Login nicht konfiguriert: {exc}</p>",
+            status_code=501,
+        )
+    session = _session(request)
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
+    session[_OIDC_STATE_KEY] = state
+    session[_OIDC_NONCE_KEY] = nonce
+    return RedirectResponse(config.authorize_url(state, nonce), status_code=303)
+
+
+@router.get("/auth/callback")
+async def auth_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+    error_description: str = "",
+):
+    """Entra-Redirect-Ziel: Code gegen Tokens tauschen, Identity speichern.
+
+    Fehlgeschlagene Logins (Entra-Fehler, State-/Nonce-Mismatch, invalides
+    Token) landen mit einer kurzen Fehlerseite statt einer Session.
+    """
+    session = _session(request)
+
+    def _fail(message: str, status_code: int = 400) -> HTMLResponse:
+        session.pop(_OIDC_STATE_KEY, None)
+        session.pop(_OIDC_NONCE_KEY, None)
+        return HTMLResponse(
+            "<!doctype html><meta charset='utf-8'>"
+            f"<p style='font-family: sans-serif'>Anmeldung fehlgeschlagen: "
+            f"{html.escape(message)}</p>",
+            status_code=status_code,
+        )
+
+    if error:
+        return _fail(
+            f"{error}: {error_description}" if error_description else error
+        )
+    expected_state = session.get(_OIDC_STATE_KEY)
+    expected_nonce = session.get(_OIDC_NONCE_KEY)
+    if not code or not expected_state or state != expected_state:
+        return _fail("Ungültiger oder abgelaufener Login-State (bitte erneut versuchen).")
+
+    try:
+        config = OidcConfig.from_settings()
+        authenticator = OidcAuthenticator(config)
+        tokens = authenticator.exchange_code(code)
+        id_token = tokens.get("id_token", "")
+        claims = authenticator.validate_id_token(id_token, expected_nonce=expected_nonce)
+        identity = authenticator.identity_from_claims(claims)
+    except (ValueError, TokenValidationError) as exc:
+        return _fail(str(exc), status_code=502)
+    except Exception:  # Netz-/HTTP-Fehler gegen den Token-Endpoint
+        return _fail("Entra-Token-Endpoint nicht erreichbar.", status_code=502)
+
+    session.pop(_OIDC_STATE_KEY, None)
+    session.pop(_OIDC_NONCE_KEY, None)
+    store_identity(session, identity)
+    return RedirectResponse("/", status_code=303)
 
 
 @router.post("/auth/login")
