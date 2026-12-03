@@ -21,7 +21,9 @@ gemessen (siehe Latenz-Signatur/KPI-Assoziation unten).
 - Ollama muss laufen und die in `.env` eingestellten Chat-/Decision-Modelle sowie das Embedding-Modell bereitstellen.
 - Der persistente Chroma-Index muss mit der zu evaluierenden FAQ-Version befüllt sein.
 - Golden Dataset und synthetischer Lasttest liegen im übergeordneten `eval/data`:
-  - `golden_dataset.csv` für fachliche RAG-Evaluation
+  - `golden_dataset.csv` für fachliche RAG-Evaluation (Default; per
+    `GOLDEN_DATASET_FILE` überschreibbar — Dateiname relativ zu `eval/data`
+    oder absoluter Pfad, z. B. `golden_dataset_v2.csv` im R9-Profil)
   - `synthetic_load_workload.csv` für Last-/Latenztests
 
 Die Evaluationsdaten liegen außerhalb des Git-Repositories. Prüfe vor jedem Lauf, ob Datensatz und Chroma-Index zueinander passen. Bewertungsänderungen oder Datenänderungen können Resultate unvergleichbar machen.

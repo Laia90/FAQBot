@@ -23,6 +23,7 @@ Schema) erzwingen einen Neubau.
 """
 
 import json
+import os
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
@@ -49,7 +50,20 @@ LAST_CACHE_META: dict = {}
 
 REPO_DIR = run_db.default_eval_root().parent
 
-GOLDEN_CSV = REPO_DIR / "eval" / "data" / "golden_dataset.csv"
+def _golden_csv() -> Path:
+    """Golden-CSV auflösen: Default golden_dataset.csv, überschreibbar via
+    GOLDEN_DATASET_FILE (Dateiname relativ zu eval/data oder absoluter
+    Pfad) — z. B. golden_dataset_v2.csv für den R9-Strang."""
+    override = os.environ.get("GOLDEN_DATASET_FILE", "").strip()
+    if override:
+        path = Path(override)
+        if not path.is_absolute():
+            path = REPO_DIR / "eval" / "data" / path
+        return path
+    return REPO_DIR / "eval" / "data" / "golden_dataset.csv"
+
+
+GOLDEN_CSV = _golden_csv()
 
 # Der EINE Cache für evaluate_rag UND parameter_tuning: beide Tools lesen
 # und schreiben dieselbe Datei, damit nach dem Tunen kein zweiter Live-Lauf
@@ -114,7 +128,10 @@ def load_cases(path: Path) -> list[dict]:
     """Load golden questions and expected FAQ IDs from a CSV file."""
     import csv
 
-    with open(path, "r", encoding="utf-8", newline="") as f:
+    # utf-8-sig: Dateien mit Excel-BOM (golden_dataset_v2) lesen, ohne dass
+    # die erste Spalte als "\ufefffrage" endet; BOM-lose Dateien bleiben
+    # unbeeinflusst.
+    with open(path, "r", encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
 
 

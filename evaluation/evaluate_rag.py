@@ -50,7 +50,7 @@ from evaluation.eval_lib import (
 from evaluation.run_db import default_eval_root
 
 _EVAL_ROOT = default_eval_root()
-GOLDEN_CSV = _EVAL_ROOT / "data" / "golden_dataset.csv"
+# GOLDEN_CSV kommt aus eval_lib (env-überschreibbar, s. dort).
 OUTPUT_PATH = (_EVAL_ROOT / "output"
                / "Qualitätsevaluation" / f"results_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.csv")
 
