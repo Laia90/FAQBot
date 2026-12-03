@@ -113,26 +113,38 @@ async def test_self_retrieval_reports_missing_entries() -> None:
 @pytest.mark.asyncio
 async def test_retrieval_margin_report_contains_close_candidates() -> None:
     faq_entry = entry("query", "same question")
-    checker = service({"same question": [1.0]})
+    # Konkurrenz-Einträge: deren Frage-Texte müssen per ID auflösbar sein
+    # (der Report zeigt Fragen, keine Antworten). Einzeltreffer → <2
+    # Ergebnisse → keine eigenen Margin-Einträge.
+    first_entry = entry("first", "First question")
+    second_entry = entry("second", "Second question")
+    checker = service({
+        "same question": [1.0],
+        "First question": [2.0],
+        "Second question": [3.0],
+    })
     store = FakeStore(
         results_by_question={
             "1.0": [
                 result("first", 0.9, answer="First answer"),
                 result("second", 0.85, answer="Second answer"),
-            ]
+            ],
+            "2.0": [result("first", 0.9, answer="First answer")],
+            "3.0": [result("second", 0.9, answer="Second answer")],
         }
     )
 
     report = await checker._analyze_retrieval_margins_from_queries(
         store,
-        [faq_entry],
+        [faq_entry, first_entry, second_entry],
     )
 
     assert report.avg_margin == pytest.approx(0.05)
     assert report.min_margin == pytest.approx(0.05)
     assert report.below_threshold_count == 1
     assert report.low_margin_entries[0].rank_1_id == "first"
-    assert report.low_margin_entries[0].rank_1_question == "First answer"
+    assert report.low_margin_entries[0].rank_1_question == "First question"
+    assert report.low_margin_entries[0].rank_2_question == "Second question"
 
 
 @pytest.mark.asyncio
@@ -181,9 +193,11 @@ async def test_duplicate_detection_marks_different_intents_as_separable(
     )
     checker = service(
         {
-            "first question": [0.0, 0.0],
-            "second question": [0.1, 0.0],
-            "third question": [2.0, 2.0],
+            # Cosine-Distanz(first, second) = 1 - 0.9 = 0.1 < threshold 0.125;
+            # third liegt in Cosine weit entfernt (dist >= 1.0 von beiden).
+            "first question": [1.0, 0.0],
+            "second question": [0.9, 0.43589],
+            "third question": [-1.0, 0.0],
         }
     )
 
@@ -257,7 +271,8 @@ async def test_run_qa_checks_aggregates_failed_reports() -> None:
     report = await checker._run_qa_checks(FakeStore(), [entry("entry", "Question")])
 
     assert report.status == "FAIL"
-    assert len(report.messages) == 4
+    # 4 harte Checks + Keyword-Hygiene-WARN (Entry ohne Keywords) = 5.
+    assert len(report.messages) == 5
     assert "1 Fragen fanden sich nicht selbst." in report.messages[0]
 
 

@@ -120,6 +120,12 @@ Ein KPI-Report darf Metriken nur dann einem Quality-Run unterschieben, wenn sie 
 
 Beide Assoziationen stehen im KPI-Report als `latency_association` bzw. `kb_association` (mit erwarteter/tatsächlicher Signatur/Fingerprint und Grund) und werden im Dashboard als Statuszeile gezeigt.
 
+## Health-Check (Version 2)
+
+Der Health-Check (`app/tools/faq_health_check.py`, Modelle in `app/models/faq_health.py`) arbeitet seit v2 im **Cosine-Raum** (passend zum Produktiv-Index, `hnsw:space: cosine`): Duplikat-Schwelle 0.125 Cosine-Distanz, die Margin-Schwelle kommt aus `HEALTH_CHECK_MIN_MARGIN` (eigenen Schwellwert, bewusst entkoppelt vom getunten Produktiv-Gate `RAG_MIN_SCORE_GAP` — der Health-Check behält seine Analyse-Schwelle auch über Gate-Neukalibrierungen hinweg). Duplikat-, Cluster- und Embedding-Prüfung nutzen die in der Temp-Collection gespeicherten Vektoren (`TempChromaStore.get_embeddings()`) statt Neu-Embeddings. Neben den vier FAIL-fähigen Prüfungen (Self-Retrieval, Duplikate, Margins, Embedding-Gesundheit) gibt es drei reine WARN-Prüfungen, die den Status nur auf WARNING heben: **Frage-Cluster** (≥ 3 gegenseitig ähnliche Fragen, Merge-Kandidaten; Cosine ≥ 0.75, same-Fragetyp vermerkt), **Fragetyp-Mix** (Regex-Split-Kandidaten: eine Frage, mehrere Fragetypen) und **Keyword-Hygiene** (leere Felder, Tippfehler-/Fremdsprach-Verdacht mit fuzzy ≥ 0.8, Token < 4 Zeichen ausgenommen).
+
+Reports cachen auf Report-Ebene: `_compute_config_fingerprint()` hasht die ~20 check-relevanten Settings; passt `source_fingerprint` + `config_fingerprint` zu einem Report unter `eval/output/Qualitätsevaluation/`, wird dieser mit `cache_hit=true` zurückgegeben, statt neu zu rechnen. Bewusst **nicht** umgesetzt (Entscheidung aus der KB-Revision): Embeddings unveränderter Einträge aus der Produktiv-DB übernehmen (Modell-Mischungsrisiko bei Modellwechsel, geringer Zusatznutzen, da der Duplicate-Check bereits gespeicherte Vektoren liest) und keine LLM-/Paraphrasen-Probes — der Check bleibt analytisch und kostenlos. Er ist auch **kein automatisches Gate** vor dem Update: „erst Health-Check, dann Update" ist eine Arbeitsregel (siehe `docs/faq-pflege-anleitung.md`, Abschnitt 3), nicht integrierte Logik.
+
 ## Gesamtablauf
 
 ```powershell

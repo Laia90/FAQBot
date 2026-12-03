@@ -77,7 +77,12 @@ Kurz gesagt:
 
 Der Report endet mit einem Gesamtstatus: **PASS** (alles in Ordnung),
 **WARNING** (nutzbar, aber Verbesserungsbedarf) oder **FAIL**
-(erst fixen, dann importieren). Dahinter stehen vier Prüfungen:
+(erst fixen, dann importieren). Dahinter stehen sieben Prüfungen: die
+vier aus den Abschnitten 4.1–4.4 können FAIL auslösen, die drei aus
+4.5–4.7 nur WARNING — sie markieren Verbesserungspotenzial, das den
+Import nicht blockiert. Wurde die Datei seit dem letzten Check nicht
+verändert, liefert der Check das bisherige Ergebnis sofort wieder
+(erkannt am Inhalt der Datei und der Bot-Konfiguration).
 
 ### 4.1 Selbst-Fund-Rate (Self-Retrieval)
 
@@ -123,8 +128,8 @@ kleine Formulierungsunterschiede können den Bot auf die falsche Antwort
 schieben.
 
 **Woran du es erkennst:** Der Report listet Queries mit ihrem Abstand
-(Margin); alles unter 0,1 wird gemeldet, der Durchschnitt steht im
-Kopf des Reports.
+(Margin); alles unter der konfigurierten Schwelle wird gemeldet,
+der Durchschnitt steht im Kopf des Reports.
 
 **Fix:** Die gemeldete Frage von ihrer „Konkurrenz"-Frage
 sprachlich entfernen — andere Begriffe verwenden, die Frage
@@ -140,7 +145,56 @@ nicht an deiner Bearbeitung**, sondern an einem Import- oder
 Systemproblem. Meldung an die IT-Begleitung weitergeben, nichts an der
 Datei ändern.
 
-### 4.5 Abgleich mit dem laufenden Bot (Fingerprint)
+### 4.5 Konfusionscluster (mehrere sehr ähnliche Fragen) — nur Hinweis
+
+**Was geprüft wird:** Gruppen von drei oder mehr Fragen, die untereinander
+alle sehr ähnlich sind. Solche Cluster sind die schärfere Form des
+Duplikat-Problems aus 4.2: Der Bot kann zwischen den Mitgliedern kaum
+unterscheiden, und eine Frage „stiehlt“ den Treffer der anderen.
+
+**Woran du es erkennst:** Der Report listet die Cluster mit allen
+beteiligten Fragen und IDs. Paare, die nur knapp unter der
+Cluster-Schwelle liegen, werden zusätzlich als „Grenzfälle“ genannt.
+
+**Fix:** Je Cluster klären — gehören die Fragen inhaltlich
+zusammen (→ zusammenlegen oder in eine Frage überführen) oder sind es
+verschiedene Themen mit ähnlichem Wortlaut (→ umformulieren,
+Schlüsselwörter trennen, ggf. Fragetyp ändern). Dieselbe Regel wie bei
+Duplikaten, nur eben für ganze Gruppen.
+
+### 4.6 Eine Frage, ein Thema (Fragetyp-Mix) — nur Hinweis
+
+**Was geprüft wird:** Ob eine Frage mehrere Fragetypen gleichzeitig
+behandelt — z. B. „Wer muss das Urlaubsformular unterschreiben und bis
+wann muss es eingereicht sein?“ (Zuständigkeit + Zeit). Mischfragen
+sind für Nutzer schwer zu treffen und für den Bot schwer
+einzuzuordnen.
+
+**Woran du es erkennst:** Der Report nennt die Frage und die gefundenen
+Typ-Anteile.
+
+**Fix:** Die Frage in je eine Frage pro Thema aufteilen (eine Zeile pro
+Teilfrage) — oder auf den Aspekt kürzen, der die eigentliche
+Nutzerfrage ist. Als Arbeitsregel gilt: **eine Frage = ein Thema**.
+
+### 4.7 Schlüsselwörter-Prüfung — nur Hinweis
+
+**Was geprüft wird:** Ob Schlüsselwörter gesetzt sind und ob sie zur
+Sprache der Frage passen. Auffällig sind: leere Schlüsselwörter-Felder
+und Wörter, die wie Tippfehler oder Fremdwörter aussehen (z. B.
+„Urlaubsantragg“ neben „Urlaubsantrag“ oder englische Begriffe in einer
+deutschen Frage). Kurz-Token unter vier Buchstaben werden ignoriert.
+
+**Woran du es erkennst:** Der Report listet die betroffenen IDs mit dem
+jeweiligen auffälligen Wort.
+
+**Fix:** Fehlende Schlüsselwörter ergänzen (Wörter, die ein Nutzer
+wirklich schreiben würde), Tippfehler in den Schlüsselwörtern
+korrigieren, fremdsprachige Begriffe durch die deutsche Form ersetzen —
+oder als bewusste Zusatz-Keywords behalten, wenn Nutzer tatsächlich
+beide Sprachen verwenden.
+
+### 4.8 Abgleich mit dem laufenden Bot (Fingerprint)
 
 Der Report zeigt, ob die geprüfte Datei mit dem Stand übereinstimmt,
 den der Bot aktuell importiert hat. Das ist eine Buchhaltung: Danach

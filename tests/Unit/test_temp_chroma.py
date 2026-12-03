@@ -61,3 +61,33 @@ async def test_temp_chroma_wraps_backend_errors_as_vector_store_errors(
 
     assert raised.value.__cause__ is error
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_temp_chroma_close_removes_directory_even_with_loaded_collection(
+    tmp_path,
+) -> None:
+    """close() räumt den Ordner zuverlässig weg (WinError-32-Regression).
+
+    Chroma hält auf Windows Datei-Handles offen, solange Client/Collection
+    referenziert sind — close() muss diese Referenzen lösen und den
+    chroma-internen System-Cache leeren, bevor der Ordner gelöscht wird.
+    """
+    store_path = tmp_path / "temporary-chroma-close"
+    store = TempChromaStore(str(store_path))
+    await store.add([
+        VectorDocument(
+            id="faq-1",
+            content="Question",
+            embedding=[1.0, 0.0, 0.0],
+            metadata={"answer": "Answer"},
+        )
+    ])
+    assert store_path.exists()
+
+    await store.close()
+
+    assert not store_path.exists()
+
+    # Idempotent: zweiter close() darf nicht werfen.
+    await store.close()

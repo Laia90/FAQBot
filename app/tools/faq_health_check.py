@@ -1,5 +1,7 @@
 import asyncio
+import hashlib
 import logging
+import re
 import sys
 import json
 from datetime import datetime
@@ -18,7 +20,14 @@ from app.models.faq_health import (
     RetrievalMarginReport,
     LowMarginQuery,
     EmbeddingHealthReport,
+    QuestionClusterPair,
+    QuestionClusterReport,
+    FragetypMixIssue,
+    FragetypMixReport,
+    KeywordHygieneIssue,
+    KeywordHygieneReport,
 )
+from app.config.content_settings import content_config
 from app.quality.ranking.reranker import Reranker
 from app.vectorstores.base import VectorStore
 from app.vectorstores.temp_chroma import TempChromaStore
@@ -39,6 +48,28 @@ if TYPE_CHECKING:
     from app.documents.faq_importer import FAQImporter
 
 logger = logging.getLogger(__name__)
+
+# Einstellungen, die das Ergebnis der Health-Checks beeinflussen (Cache-
+# Gültigkeit): ändert sich eine davon, ist ein gecachter Report ungültig.
+_CACHE_RELEVANT_SETTINGS = (
+    "EMBEDDING_MODEL",
+    "EMBEDDING_QUERY_INSTRUCTION",
+    "INTENT_WEIGHT", "INTENT_MATCH_BONUS", "INTENT_MISMATCH_PENALTY",
+    "KEYWORD_WEIGHT", "KEYWORD_MATCH_NORMALIZATION",
+    "RAG_MIN_SCORE",
+    "HEALTH_CHECK_MIN_MARGIN",
+    "DECISION_MODEL_WEIGHTS",
+    "CENTROID_CONFIDENCE_FLOOR", "CENTROID_CONFIDENCE_MARGIN",
+    "CENTROID_DM_FALLBACK", "CENTROID_FACET_WEIGHTS",
+    "CENTROID_MATCH_BONUS", "CENTROID_MATCH_PENALTY",
+    "INSTRUCTION_ASPECT_WEIGHTS",
+    "INSTRUCTION_MATCH_THRESHOLD", "INSTRUCTION_MATCH_MARGIN",
+    "INSTRUCTION_MATCH_BONUS", "INSTRUCTION_MATCH_PENALTY",
+)
+# Logik-Version der Checks selbst (Thresholds, Check-Umfang) — bei
+# Verhaltensänderungen am Health-Check erhöhen, damit gecachte Reports
+# aus der alten Logik nicht weitergereicht werden.
+HEALTH_CHECK_VERSION = "6"
 
 @contextmanager
 def suppress_httpx_logs(level=logging.ERROR):
@@ -120,6 +151,22 @@ class FAQHealthCheckService:
                         checked_at=datetime.utcnow().isoformat(),
                     )
 
+                # Cache: identische Quelldatei + identische Konfiguration →
+                # letzten Report wiederverwenden (alle Checks sind bei
+                # unverändertem Input deterministisch).
+                config_fp = self._compute_config_fingerprint()
+                try:
+                    source_fp = FAQImporter.source_fingerprint(
+                        [e.id for e in faq_document.entries]
+                    )
+                except Exception as ex:
+                    logger.warning("Could not fingerprint source file (%s)", ex)
+                    source_fp = None
+                cached = self._load_cached_report(source_fp, config_fp)
+                if cached is not None:
+                    logger.info("Health check served from cache (source unchanged).")
+                    return cached
+
                 importer = self.create_importer(temp_store)
                 # Temp-Import: kein Live-Update → kein Collection-Stempel
                 # (sonst würde der Health-Check fälschlich als „Live-Import“
@@ -170,6 +217,13 @@ class FAQHealthCheckService:
         # 4. Duplicates
         dup_report = await self._detect_duplicates_in_store(store, faq_entries)
 
+        # 5. Content-Qualität (WARN-Ebene): Konfusionscluster, Fragetyp-Mix,
+        #    Keyword-Hygiene. Diese Checks failen den Gesamtstatus nie —
+        #    sie liefern dem Menschen die Merge-/Split-/Pflege-Entscheidungen.
+        cluster_report = await self._analyze_question_clusters(store, faq_entries)
+        mix_report = self._lint_fragetyp_mix(faq_entries)
+        kw_report = self._check_keyword_hygiene(faq_entries)
+
         # Aggregation & Status
         messages = []
         fails = []
@@ -193,7 +247,10 @@ class FAQHealthCheckService:
 
         if not margin_report.passes():
             fails.append("margins")
-            messages.append(f"{margin_report.below_threshold_count} Queries haben Margin < 0.1.")
+            messages.append(
+                f"{margin_report.below_threshold_count} Queries haben Margin unter dem "
+                f"Health-Check-Schwellwert (HEALTH_CHECK_MIN_MARGIN)."
+            )
 
         if not embedding_report.passes():
             fails.append("embeddings")
@@ -202,7 +259,37 @@ class FAQHealthCheckService:
                 f"(NaN: {embedding_report.nan_count}, Zero: {embedding_report.zero_count})."
             )
 
-        status = "PASS" if not fails else "FAIL"
+        warnings = []
+
+        if not cluster_report.passes():
+            warnings.append("question_clusters")
+            same_type = sum(1 for p in cluster_report.pairs if p.same_question_type)
+            messages.append(
+                f"{len(cluster_report.pairs)} Konfusionscluster-Paare "
+                f"(Frage-Ähnlichkeit >= {cluster_report.similarity_threshold:.2f}; "
+                f"{same_type} mit gleichem Fragetyp = Merge-Kandidaten)."
+            )
+
+        if not mix_report.passes():
+            warnings.append("fragetyp_mix")
+            messages.append(
+                f"{len(mix_report.split_candidates)} Fragen passen auf mehrere Fragetyp-Filter "
+                f"(Split-Kandidaten, 'ein Thema pro Frage' prüfen)."
+            )
+
+        if not kw_report.passes():
+            warnings.append("keyword_hygiene")
+            messages.append(
+                f"{len(kw_report.issues)} Entries mit Keyword-Problemen "
+                f"(leer gepflegt oder Fremd-Keywords)."
+            )
+
+        if fails:
+            status = "FAIL"
+        elif warnings:
+            status = "WARNING"
+        else:
+            status = "PASS"
 
         return FAQHealthCheckReport(
             status=status,
@@ -210,6 +297,9 @@ class FAQHealthCheckService:
             duplicates=dup_report,
             retrieval_margins=margin_report,
             embedding_health=embedding_report,
+            question_clusters=cluster_report,
+            fragetyp_mix=mix_report,
+            keyword_hygiene=kw_report,
             messages=messages,
             checked_at=datetime.utcnow().isoformat(),
         )
@@ -258,16 +348,36 @@ class FAQHealthCheckService:
         store: VectorStore,
         faq_entries,
     ) -> RetrievalMarginReport:
-        """Measure score gaps between the best and second-best FAQ matches."""
+        """Measure score gaps between the best and second-best FAQ matches.
+
+        Schwellwert = HEALTH_CHECK_MIN_MARGIN aus der ENV — bewusst NICHT das
+        getunte Produktiv-Gate (RAG_MIN_SCORE_GAP): Der Health-Check ist eine
+        feste Analyse-Schwelle, die sich nicht mit jeder Gate-Neukalibrierung
+        mitbewegen soll. Eine Query mit kleinerem Top-1/Top-2-Abstand ist
+        ein Konfusionskandidat. Scores sind Cosine-Ähnlichkeiten (Store:
+        score = 1 - distance, Collections laufen auf hnsw:space=cosine). Die
+        frühere Pauschale 0.1 stammte aus der L2-Ära und ist im Cosine-Raum
+        systematisch strenger, weil Ähnlichkeitsabstände an der Spitze
+        quadratisch komprimieren.
+        """
+        try:
+            margin_threshold = float(get_settings().HEALTH_CHECK_MIN_MARGIN)
+        except Exception:  # Settings nicht verfügbar (Deployment ohne evaluation/)
+            margin_threshold = 0.1
 
         margins = []
         low_margin_entries = []
         total = len(faq_entries)
+        # Anzeige der Konkurrenz-Fragen aus den Entries selbst — die
+        # Collection-Metadata hält keinen Frage-Text (nur Antwort etc.),
+        # und verglichen wird ohnehin Frage mit Frage (Store embeddet
+        # ausschließlich entry.question).
+        question_by_id = {entry.id: entry.question for entry in faq_entries}
 
         for i, entry in enumerate(faq_entries):
             if self.live_progress:
                 print_progress("Margins", i + 1, total)
-            
+
             embedding = await self.embedding_provider.embed(entry.question)
             results = await store.search(embedding, limit=2)
             results, _ = await self.reranker.rerank(results, entry.question)
@@ -278,29 +388,28 @@ class FAQHealthCheckService:
             margin = results[0].score - results[1].score
             margins.append(margin)
 
-            if margin < 0.1:
+            if margin < margin_threshold:
                 low_margin_entries.append(LowMarginQuery(
                     query_id=entry.id,
                     query_question=entry.question,
                     rank_1_id=results[0].id,
-                    rank_1_question=results[0].metadata.get("answer", "N/A")[:100],
+                    rank_1_question=question_by_id.get(results[0].id, "N/A")[:100],
                     rank_1_score=results[0].score,
                     rank_2_id=results[1].id,
-                    rank_2_question=results[1].metadata.get("answer", "N/A")[:100],
+                    rank_2_question=question_by_id.get(results[1].id, "N/A")[:100],
                     rank_2_score=results[1].score,
                     margin=margin,
                 ))
 
         if self.live_progress:
-            low_count = sum(1 for m in margins if m < 0.1)
+            low_count = sum(1 for m in margins if m < margin_threshold)
             msg = f"⚠ {low_count} low margin" if low_count > 0 else ""
             print_done("Margins", msg)
 
         if not margins:
             return RetrievalMarginReport()
 
-        threshold = 0.1
-        below = sum(1 for m in margins if m < threshold)
+        below = sum(1 for m in margins if m < margin_threshold)
 
         return RetrievalMarginReport(
             avg_margin=float(np.mean(margins)),
@@ -308,6 +417,28 @@ class FAQHealthCheckService:
             below_threshold_count=below,
             low_margin_entries=low_margin_entries[:20],
         )
+
+    async def _embeddings_for_entries(self, store: VectorStore, entries) -> dict:
+        """Ein Vektor je Entry: bevorzugt aus dem Store, Fallback Provider.
+
+        Der Import embeddet jeden Eintrag ohnehin einmal — Paarvergleiche
+        (Duplicates, Cluster) lesen die Vektoren daher direkt aus dem Store,
+        statt jede Frage im O(n²)-Loop dutzendfach neu zu embedden.
+        """
+        stored: dict = {}
+        getter = getattr(store, "get_embeddings", None)
+        if callable(getter):
+            try:
+                stored = getter() or {}
+            except Exception as ex:
+                logger.warning("Store embeddings unavailable, using provider (%s)", ex)
+        result = {}
+        for entry in entries:
+            vec = stored.get(entry.id)
+            if vec is None:
+                vec = await self.embedding_provider.embed(entry.question)
+            result[entry.id] = np.array(vec, dtype=float)
+        return result
 
     async def _detect_duplicates_in_store(
         self,
@@ -322,23 +453,34 @@ class FAQHealthCheckService:
         sample_size = min(len(faq_entries), 500)
         sampled_entries = np.random.choice(faq_entries, sample_size, replace=False)
 
+        # Ein Embedding je Entry statt Re-Embed pro Paar.
+        embeddings = await self._embeddings_for_entries(store, list(sampled_entries))
+
         duplicate_pairs = []
-        threshold = 0.5
-        
+        # Cosine-Distanz wie der Store (hnsw:space=cosine, score = 1 - distance).
+        # 0.125 entspricht der alten L2-Grenze 0.5 für normalisierte Vektoren
+        # (L2² = 2 − 2·cos → L2 0.5 ~ Cosine-Ähnlichkeit 0.875).
+        threshold = 0.125
+
         # Count all possible pairs for progress reporting.
         total_pairs = sample_size * (sample_size - 1) // 2
         pair_count = 0
 
         for i in range(sample_size):
-            emb_i = np.array(await self.embedding_provider.embed(sampled_entries[i].question))
+            entry_i = sampled_entries[i]
+            emb_i = embeddings[entry_i.id]
 
             for j in range(i + 1, sample_size):
                 pair_count += 1
                 if self.live_progress:
                     print_progress("Duplicates", pair_count, total_pairs)
-                
-                emb_j = np.array(await self.embedding_provider.embed(sampled_entries[j].question))
-                dist = np.linalg.norm(emb_i - emb_j)
+
+                entry_j = sampled_entries[j]
+                emb_j = embeddings[entry_j.id]
+                norm_product = float(np.linalg.norm(emb_i) * np.linalg.norm(emb_j))
+                if norm_product == 0.0:
+                    continue
+                dist = 1.0 - float(np.dot(emb_i, emb_j)) / norm_product
 
                 if dist < threshold:
                     # Check whether both entries have the same question type.
@@ -360,7 +502,7 @@ class FAQHealthCheckService:
                     
                     # Add notes to make the diagnosis clear.
                     notes_parts = []
-                    notes_parts.append(f"Distance too low ({dist:.3f})")
+                    notes_parts.append(f"Cosine-Distanz zu gering ({dist:.3f})")
                     
                     if intent_separatable:
                         notes_parts.append(f"Different question_type ({type_1} ≠ {type_2}) - Reranker can separate")
@@ -397,12 +539,145 @@ class FAQHealthCheckService:
             )),
         )
 
+    async def _analyze_question_clusters(
+        self,
+        store: VectorStore,
+        faq_entries,
+    ) -> QuestionClusterReport:
+        """Konfusionscluster: alle Frage-Paare mit Cosine >= threshold.
+
+        anders als der Duplicate-Check (Cosine-Distanz < 0.125 ~ Ähnlichkeit
+        > 0.875) hier absichtlich grosszuegiger, damit Cluster sichtbar
+        werden, die der Reranker gerade noch trennt. Paare mit gleichem
+        Fragetyp werden als Merge-Kandidaten notiert, unterschiedliche
+        Fragetypen als Reranker-Trennfall (beides WARN-Ebene ohne
+        Statusfolge).
+        """
+        threshold = 0.75
+        entries = list(faq_entries)
+        if len(entries) < 2:
+            return QuestionClusterReport(similarity_threshold=threshold)
+
+        embeddings = await self._embeddings_for_entries(store, entries)
+        embs = [embeddings[e.id] for e in entries]
+        norms = np.linalg.norm(embs, axis=1)
+        norms[norms == 0] = 1.0
+        embs = [e / n for e, n in zip(embs, norms)]
+
+        pairs = []
+        for i in range(len(entries)):
+            for j in range(i + 1, len(entries)):
+                sim = float(np.dot(embs[i], embs[j]))
+                if sim < threshold:
+                    continue
+                type_1 = entries[i].question_type
+                type_2 = entries[j].question_type
+                both = bool(type_1 and type_2)
+                same_type = bool(both and type_1 == type_2)
+                if same_type:
+                    note = (f"Gleicher Fragetyp ({type_1}) — Merge-Kandidat prüfen "
+                            f"(Antwort wirklich identisch?)")
+                elif both:
+                    note = (f"Verschiedene Fragetypen ({type_1} ≠ {type_2}) — "
+                            f"Trennung läuft über Reranker/Facetten, beobachten")
+                else:
+                    note = "Fragetyp-Metadaten fehlen"
+                pairs.append(QuestionClusterPair(
+                    id_1=entries[i].id,
+                    question_1=entries[i].question,
+                    id_2=entries[j].id,
+                    question_2=entries[j].question,
+                    similarity=sim,
+                    same_question_type=same_type,
+                    note=note,
+                ))
+
+        pairs.sort(key=lambda p: p.similarity, reverse=True)
+
+        if self.live_progress:
+            print_done("Question-Clusters", f"| Found {len(pairs)} pairs >= {threshold:.2f}")
+
+        return QuestionClusterReport(
+            similarity_threshold=threshold,
+            pairs=pairs,
+            affected_count=len({pid for p in pairs for pid in (p.id_1, p.id_2)}),
+        )
+
+    def _lint_fragetyp_mix(self, faq_entries) -> FragetypMixReport:
+        """Fragen markieren, die auf mehrere Fragetyp-Filter passen.
+
+        Nutzt dieselben Regexe wie das Intent-Feature (content_config
+        ``fragetyp_filter``) — eine Frage mit zwei detektierten Fragetypen
+        ist ein Split-Kandidat ('ein Thema pro Frage').
+        """
+        split_candidates = []
+        for entry in faq_entries:
+            q = entry.question.lower()
+            detected = [
+                name for name, pattern in content_config.fragetyp_filter.items()
+                if pattern.search(q)
+            ]
+            if len(detected) >= 2:
+                split_candidates.append(FragetypMixIssue(
+                    id=entry.id,
+                    question=entry.question,
+                    detected_types=detected,
+                ))
+
+        if self.live_progress and split_candidates:
+            print_done("Fragetyp-Mix", f"| {len(split_candidates)} Split-Kandidaten")
+
+        return FragetypMixReport(split_candidates=split_candidates)
+
+    def _check_keyword_hygiene(self, faq_entries) -> KeywordHygieneReport:
+        """Keyword-Hygiene: leere Felder und nicht matchbare Tokens.
+
+        Schlüsselwörter sind absichtlich Synonyme, die in Frage/Antwort
+        nicht vorkommen ('login' neben 'Wie setze ich mein Passwort
+        zurück?') — "kommt im Text nicht vor" ist also KEIN Defekt. Eine
+        echte Störgröße sind Trennzeichen im Token: Der Loader splittet
+        die Schlüsselwörter-Spalte an Leerzeichen, die Produktiv-Matching
+        arbeitet mit Substring-Match — ein Komma im Token ('support,')
+        stammt fast sicher aus einer kommagetrennten Liste und kann von
+        einer Nutzerfrage nie getroffen werden.
+        """
+        issues = []
+        for entry in faq_entries:
+            problems = []
+            if not entry.keywords:
+                problems.append("Keine Schlüsselwörter gepflegt")
+            else:
+                for keyword in entry.keywords:
+                    token = keyword.strip()
+                    if not token:
+                        continue
+                    if any(ch in token for ch in ",;"):
+                        problems.append(
+                            f"Nicht matchbar (Listentrenner im Token?): '{keyword}'"
+                        )
+            if problems:
+                issues.append(KeywordHygieneIssue(
+                    id=entry.id,
+                    question=entry.question,
+                    problems=problems,
+                ))
+
+        if self.live_progress:
+            print_done("Keyword-Hygiene", f"| {len(issues)} Entries auffällig")
+
+        return KeywordHygieneReport(issues=issues)
+
     async def _check_embedding_health_from_db(
         self,
         store: VectorStore,
         faq_entries,
     ) -> EmbeddingHealthReport:
-        """Detect non-finite, zero, or unusually large embedding values."""
+        """Detect non-finite, zero, or unusually large embedding values.
+
+        Prüft die im Store gespeicherten Vektoren (was die DB tatsächlich
+        hält), nicht frisch berechnete — nur so ist die Prüfung aussage-
+        kräftig für den Datenstand, der hinterher abfragt wird.
+        """
 
         db = store.get()
         total = len(db.get("ids", []))
@@ -410,6 +685,7 @@ class FAQHealthCheckService:
         if total == 0:
             return EmbeddingHealthReport(0, 0, 0, 0, 0.0, [])
 
+        embeddings = await self._embeddings_for_entries(store, faq_entries)
         sample_size = min(len(faq_entries), 100)
         nan_count = 0
         zero_count = 0
@@ -419,9 +695,8 @@ class FAQHealthCheckService:
         for i, entry in enumerate(faq_entries[:sample_size]):
             if self.live_progress:
                 print_progress("Embedding Health", i + 1, sample_size)
-            
-            embedding = await self.embedding_provider.embed(entry.question)
-            emb = np.array(embedding)
+
+            emb = embeddings[entry.id]
 
             is_unhealthy = False
             if np.isnan(emb).any():
@@ -454,6 +729,63 @@ class FAQHealthCheckService:
             unhealthy_ids=unhealthy_ids,
         )
 
+    def _compute_config_fingerprint(self) -> 'str | None':
+        """Fingerprint über alle konfigurationsabhängigen Check-Inputs."""
+        try:
+            settings = get_settings()
+            payload = {
+                name: str(getattr(settings, name, None))
+                for name in _CACHE_RELEVANT_SETTINGS
+            }
+            payload["health_check_version"] = HEALTH_CHECK_VERSION
+            return hashlib.sha256(
+                json.dumps(payload, sort_keys=True).encode("utf-8")
+            ).hexdigest()[:16]
+        except Exception as ex:
+            logger.warning("Could not compute config fingerprint (%s)", ex)
+            return None
+
+    def _load_cached_report(self, source_fingerprint, config_fingerprint):
+        """Neuesten gecachten Report mit identischer Quelle + Config suchen.
+
+        Report-Dateien liegen in eval/output/Qualitätsevaluation; sie sind
+        selbstbeschreibend (source_fingerprint + config_fingerprint). Der
+        Datei-Cache funktioniert auch im Deployment ohne Run-DB.
+        """
+        if source_fingerprint is None or config_fingerprint is None:
+            return None
+        output_dir = (
+            Path(__file__).resolve().parents[3]
+            / "eval" / "output" / "Qualitätsevaluation"
+        )
+        if not output_dir.is_dir():
+            return None
+        best = None
+        for path in output_dir.glob("*.json"):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if data.get("source_fingerprint") != source_fingerprint:
+                continue
+            if data.get("config_fingerprint") != config_fingerprint:
+                continue
+            if best is None or str(data.get("checked_at", "")) > str(best.get("checked_at", "")):
+                best = data
+        if best is None:
+            return None
+        try:
+            report = FAQHealthCheckReport(**best)
+            report.cache_hit = True
+            report.messages = list(report.messages) + [
+                "Aus Cache übernommen: Quelldatei und Konfiguration sind seit "
+                "dem letzten Lauf unverändert."
+            ]
+            return report
+        except Exception as ex:
+            logger.warning("Cached health check report invalid (%s)", ex)
+            return None
+
     def _stamp_report_version_info(
         self,
         report: FAQHealthCheckReport,
@@ -470,6 +802,7 @@ class FAQHealthCheckService:
             report.source_fingerprint = FAQImporter.source_fingerprint(entry_ids)
         except Exception as ex:
             logger.warning("Could not fingerprint source file (%s)", ex)
+        report.config_fingerprint = self._compute_config_fingerprint()
         if run_db is None:
             return
         try:
