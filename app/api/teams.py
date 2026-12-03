@@ -109,6 +109,17 @@ async def receive_message(
         reasons=filtered.reasons,
     )
 
+    if filtered.blocked:
+        # Hart geblockte Queries (leer/Steuerzeichen/Überlänge) gar nicht erst
+        # in die Pipeline lassen. 200 statt 4xx: ein Fehlercode würde den
+        # Kanal zum Retry bringen und die Query wiederholt anliefern.
+        logger.info(
+            "Teams-Query geblockt (reasons=%s, conversation=%s)",
+            filtered.reasons,
+            payload.get("conversation", {}).get("id", "?"),
+        )
+        return Response(status_code=200)
+
     message = mapper.from_payload(payload)
 
     # Typing-Indicator: best effort vor der Pipeline, ein Versagen ist

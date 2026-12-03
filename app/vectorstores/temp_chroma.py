@@ -1,7 +1,10 @@
 import asyncio
 import gc
 import logging
+import os
 import shutil
+import stat
+import time
 import uuid
 from pathlib import Path
 
@@ -17,6 +20,49 @@ logger = logging.getLogger(__name__)
 # Nach dem Aufraeumen gesetzt, damit close() idempotent ist.
 _CLEANED_UP = object()
 
+# Janitor: Temp-Stores, die close() wegen voruebergehender Sperren (AV-/
+# OneDrive-Handles auf frisch geschriebene Dateien) nicht loeschen konnte,
+# werden beim naechsten Store-Start entfernt — nur Ordner, die alt genug
+# sind, um nicht zu einem parallel laufenden Store zu gehoeren.
+_STALE_STORE_MIN_AGE_S = 300
+
+
+def _rmtree_force(path: str) -> None:
+    """rmtree mit Read-only-Behandlung.
+
+    Der Projektordner liegt unter OneDrive: Sync-Platzhalter (Reparse
+    Points) bekommen schreibgeschützte Directory-Attribute, dann schlägt
+    das Loeschen mit WinError 5 dauerhaft fehl — nicht nur transitorisch.
+    Der onexc-Handler hebt das Read-only-Flag auf und versucht es erneut.
+    """
+    def _clear_readonly(func, p, _exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+
+    shutil.rmtree(path, onexc=_clear_readonly)
+
+
+def _sweep_stale_stores(base_path: str) -> None:
+    """Loescht vergessene temp-Ordner (<base>_<8hex>) best effort."""
+    base = Path(base_path)
+    parent = base.parent
+    prefix = f"{base.name}_"
+    try:
+        candidates = list(parent.glob(f"{prefix}[0-9a-f]*"))
+    except OSError:
+        return
+    now = time.time()
+    for path in candidates:
+        if not path.is_dir():
+            continue
+        try:
+            if now - path.stat().st_mtime < _STALE_STORE_MIN_AGE_S:
+                continue
+            _rmtree_force(str(path))
+            logger.info("Swept stale temp store %s", path.name)
+        except OSError:
+            logger.debug("Stale temp store %s noch gesperrt", path.name, exc_info=True)
+
 class TempChromaStore(VectorStore):  # Implements the VectorStore interface.
     """Temporary ChromaDB instance for QA checks implementing the VectorStore interface."""
 
@@ -29,6 +75,7 @@ class TempChromaStore(VectorStore):  # Implements the VectorStore interface.
             unique_id = str(uuid.uuid4())[:8]
             self.temp_path = f"{settings.CHROMA_TEMP_PATH}_{unique_id}"
 
+        _sweep_stale_stores(settings.CHROMA_TEMP_PATH)
         Path(self.temp_path).mkdir(parents=True, exist_ok=True)
 
         self.client = PersistentClient(path=self.temp_path)
@@ -177,9 +224,12 @@ class TempChromaStore(VectorStore):  # Implements the VectorStore interface.
         gc.collect()
 
         last_error: Exception | None = None
-        for attempt in range(5):
+        # 10 Retries mit wachsendem Abstand (~18s gesamt): auf dem OneDrive-
+        # Pfad koennen AV-/Sync-Handles die frisch geschriebenen Dateien
+        # einige Sekunden lang sperren (WinError 5), bevor sie frei geben.
+        for attempt in range(10):
             try:
-                shutil.rmtree(self.temp_path)
+                _rmtree_force(self.temp_path)
                 self.temp_path = _CLEANED_UP
                 logger.info("Cleaned up temporary ChromaDB")
                 return
@@ -190,7 +240,9 @@ class TempChromaStore(VectorStore):  # Implements the VectorStore interface.
                 self.temp_path = _CLEANED_UP
                 return
         logger.warning(
-            "Failed to cleanup temp store after 5 retries: %s", last_error
+            "Failed to cleanup temp store after 10 retries: %s — der Ordner"
+            " wird beim naechsten TempChromaStore-Start vom Janitor entfernt.",
+            last_error,
         )
 
     async def __aenter__(self):

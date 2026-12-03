@@ -453,3 +453,16 @@ def test_endpoint_returns_200_when_reply_delivery_fails(stubs, monkeypatch):
     # 200 statt Fehler: kein Channel-Retry, Pipeline läuft nicht doppelt.
     assert response.status_code == 200
     assert len(service.calls) == 1
+
+
+def test_endpoint_drops_blocked_query_silently(stubs):
+    client, service, sender = stubs
+
+    response = client.post(
+        "/teams/messages",
+        json=message_activity(text="Frage\x00mit Steuerzeichen"),
+    )
+
+    assert response.status_code == 200
+    assert service.calls == []
+    assert sender.calls == []
