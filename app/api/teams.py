@@ -44,11 +44,41 @@ async def _process_and_send(
     service: TeamsService,
     sender: BotConnectorSender,
 ) -> None:
-    """Run the pipeline and push the reply proactively (async mode)."""
+    """Run the pipeline and push the reply proactively (async mode).
 
+    Mit TEAMS_LOADING_CARD geht zuerst ein „Antwort folgt"-Platzhalter raus,
+    der nach Abschluss der Pipeline per PUT durch die Antwort-Karte ersetzt
+    wird (keine zweite Nachricht). Scheitert das Update, fällt der Versand
+    auf eine neue Nachricht zurück.
+    """
+
+    settings = get_settings()
+    placeholder_id: str | None = None
     try:
+        if settings.TEAMS_LOADING_CARD:
+            placeholder = mapper.build_placeholder_activity(source_activity)
+            placeholder_id = await sender.send_reply(
+                service_url=message.service_url,
+                conversation_id=message.conversation_id,
+                reply=placeholder,
+            )
         response = await service.process_message(message)
         reply = mapper.to_reply_activity(response, source_activity)
+        if placeholder_id:
+            try:
+                await sender.update_reply(
+                    service_url=message.service_url,
+                    conversation_id=message.conversation_id,
+                    activity_id=placeholder_id,
+                    reply=reply,
+                )
+                return
+            except ReplySendError:
+                logger.warning(
+                    "Karten-Update fehlgeschlagen (conversation=%s) — "
+                    "Fallback auf neue Nachricht.",
+                    message.conversation_id,
+                )
         await sender.send_reply(
             service_url=message.service_url,
             conversation_id=message.conversation_id,

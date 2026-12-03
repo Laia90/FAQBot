@@ -152,6 +152,28 @@ class TeamsMapper:
             "body": body,
         }
 
+    def build_placeholder_activity(
+        self,
+        source_activity: dict,
+    ) -> dict:
+        """Build an „Antwort folgt"-Activity für den Async-Modus.
+
+        Wird sofort nach der Quittung gesendet und später per PUT durch die
+        Antwort-Karte ersetzt (Bot Connector: Update einer gesendeten
+        Activity). Bewusst eine Karte statt Text: sie lässt sich per PUT
+        sauber austauschen, ohne dass eine zweite Textblase bleibt.
+        """
+
+        reply = self.to_reply_activity(
+            TeamsResponse(
+                conversation_id=source_activity.get("conversation", {}).get("id", ""),
+                text="Ich suche die Antwort heraus …",
+                accepted=False,
+            ),
+            source_activity,
+        )
+        return reply
+
     def to_reply_activity(
         self,
         response: TeamsResponse,

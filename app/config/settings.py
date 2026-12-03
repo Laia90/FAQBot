@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     # ausführen und die Reply proaktiv nachschieben (löst das 5s-Budget-
     # Problem; erst mit echtem Kanal verifizieren, default aus).
     TEAMS_ASYNC_REPLY: bool = False
+    # Nur mit TEAMS_ASYNC_REPLY: zuerst „Antwort folgt"-Karte senden und
+    # diese nach Pipeline-Abschluss per PUT durch die Antwort-Karte ersetzen
+    # (keine zweite Nachricht). Scheitert das Update, Fallback auf POST.
+    TEAMS_LOADING_CARD: bool = False
     # Query-Vorfilter am Teams-Eingang (Teil des Injection-Schutzes):
     # längere Fragen und solche mit Steuerzeichen werden nicht verarbeitet.
     TEAMS_MAX_QUERY_LENGTH: int = 500

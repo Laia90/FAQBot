@@ -50,10 +50,11 @@ def _free_port() -> int:
 
 
 class FakeChannel:
-    """Nimmt Bot-Connector-POSTs entgegen und zeichnet sie auf."""
+    """Nimmt Bot-Connector-POSTs/-PUTs entgegen und zeichnet sie auf."""
 
     def __init__(self):
         self.received: list[dict] = []
+        self.updated: list[dict] = []  # PUT-Activities (Karten-Updates)
         self.port = _free_port()
         self.url = f"http://127.0.0.1:{self.port}/"
         self._server = None
@@ -72,6 +73,19 @@ class FakeChannel:
             channel.received.append(body)
             return JSONResponse({"id": f"chan-{len(channel.received)}"})
 
+        async def update(request):
+            body = await request.json()
+            channel.updated.append(body)
+            return JSONResponse({"id": request.path_params["activity_id"]})
+
+        async def activity_by_id(request):
+            body = await request.json()
+            if request.method == "PUT":
+                channel.updated.append(body)
+                return JSONResponse({"id": request.path_params["activity_id"]})
+            channel.received.append(body)
+            return JSONResponse({"id": f"chan-{len(channel.received)}"})
+
         app = Starlette(
             routes=[
                 Route(
@@ -79,12 +93,12 @@ class FakeChannel:
                     receive,
                     methods=["POST"],
                 ),
-                # Reply-to-Activity: BotConnectorSender hängt die ID der
-                # Quell-Activity an (POST .../activities/{replyToId}).
+                # Reply-to-Activity (POST .../activities/{replyToId}) und
+                # Karten-Update (PUT auf dieselbe URL) teilen sich die Route.
                 Route(
                     "/v3/conversations/{conversation_id}/activities/{activity_id}",
-                    receive,
-                    methods=["POST"],
+                    activity_by_id,
+                    methods=["POST", "PUT"],
                 ),
             ]
         )
@@ -295,3 +309,62 @@ def test_expect_replies_returns_activities_batch_in_body(bot, fake_channel):
     # Kein Connector-Versand: der Kanal hat nichts empfangen.
     time.sleep(0.3)
     assert fake_channel.received == []
+
+
+def test_loading_card_placeholder_is_updated_with_final_card(bot, fake_channel):
+    client, service, settings = bot
+    settings.TEAMS_TYPING_INDICATOR = False
+    settings.TEAMS_ASYNC_REPLY = True
+    settings.TEAMS_LOADING_CARD = True
+
+    response = client.post(
+        "/teams/messages", json=teams_message(fake_channel.url)
+    )
+
+    assert response.status_code == 200
+    # Genau ein POST (Platzhalter), die Antwort kommt als PUT-Update.
+    fake_channel.wait_for_activities(1)
+    deadline = time.time() + 10
+    while time.time() < deadline and not fake_channel.updated:
+        time.sleep(0.05)
+    assert len(fake_channel.received) == 1, (
+        "Es darf keine zweite Nachricht erzeugt werden — nur der PUT."
+    )
+    assert fake_channel.updated, "Karten-Update (PUT) ist nicht angekommen."
+    final = fake_channel.updated[0]
+    card = final["attachments"][0]["content"]
+    assert "Urlaub beantragst du" in " ".join(
+        str(block.get("text", "")) for block in card["body"]
+    )
+
+
+def test_loading_card_falls_back_to_post_when_update_fails(
+    bot, fake_channel, monkeypatch
+):
+    from app.teams.reply_sender import BotConnectorSender, ReplySendError
+
+    client, service, settings = bot
+    settings.TEAMS_TYPING_INDICATOR = False
+    settings.TEAMS_ASYNC_REPLY = True
+    settings.TEAMS_LOADING_CARD = True
+
+    # PUT-Versuche scheitern — der Fallback muss die Antwort per POST bringen.
+    async def failing_update(self, *args, **kwargs):
+        raise ReplySendError("Kanal unterstützt kein Update.")
+
+    monkeypatch.setattr(BotConnectorSender, "update_reply", failing_update)
+
+    response = client.post(
+        "/teams/messages", json=teams_message(fake_channel.url)
+    )
+
+    assert response.status_code == 200
+    activities = fake_channel.wait_for_activities(2)
+    texts = " ".join(
+        str(block.get("text", ""))
+        for a in activities
+        if a.get("attachments")
+        for block in a["attachments"][0]["content"]["body"]
+    )
+    assert "Urlaub beantragst du" in texts
+    assert fake_channel.updated == []

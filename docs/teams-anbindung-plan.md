@@ -67,16 +67,19 @@ produktiven Quick-Pipeline — ohne Azure, ohne IT-Abhängigkeit.
 3. Karte im Playground prüfen (Rendering-Abweichungen Emulator vs. Teams
    als bekanntes Restrisiko notieren).
 
-## Phase C — 5s-Budget (bewusst zurückgestellt)
+## Phase C — 5s-Budget (Stand: ohne Tenant weitgehend umgesetzt)
 
 - Problem: Azure Bot Service erwartet schnelle HTTP-Antworten; die
   Quick-Pipeline liegt im Sekundenbereich, aber P95-Spitzen (z. B.
   CENTROID_DM_FALLBACK) können das Budget reißen.
-- Lösung skizziert, Umsetzung erst mit Produktions-Hosting: sofortige
-  `202`-Quittung + `typing`-Activity, späteres Update der Karte via
-  proaktiver Nachricht über `serviceUrl` (Bot Connector REST, benötigt dann
-  echte Azure-Auth). Im Playground ist proaktives Messaging eingeschränkt —
-  deshalb Phase C bewusst NACH Phase B und gekoppelt an Phase D.
+- Umgesetzt und getestet (Fake-Kanal-E2E, `tests/Integration/
+  test_teams_fake_channel.py`): sofortige 200-Quittung + `typing`-Activity,
+  Pipeline im Hintergrund, proaktiver Reply über die serviceUrl
+  (`TEAMS_ASYNC_REPLY`); optional „Antwort folgt"-Platzhalter-Karte, die per
+  PUT durch die Antwort-Karte ersetzt wird (`TEAMS_LOADING_CARD`, Fallback
+  auf neue Nachricht). Was der Fake-Kanal nicht beweisen kann: echtes
+  proaktives Messaging gegen Azure/Teams (Auth am Connector) — Rest von C
+  ist damit an D gekoppelt.
 - Load-Profiler: Rate-Limits/Retry-Verhalten des Kanals erst messen, wenn
   der echte Kanal (Phase D) steht; bis dahin bleibt der HTTP-Loadtest
   (R4.1) die Latenzreferenz.
