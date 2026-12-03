@@ -53,6 +53,23 @@ class Settings(BaseSettings):
     # längere Fragen und solche mit Steuerzeichen werden nicht verarbeitet.
     TEAMS_MAX_QUERY_LENGTH: int = 500
 
+    # Query-Logging (Injection-Analyse / Tester-Sessions): off (nichts
+    # schreiben, Datenschutz-Default) | suspicious (nur vom Vorfilter
+    # markierte Queries mit Reason-Codes) | on (alle Queries — nur für
+    # organisierte Tester-Sessions). Ziel: JSONL unter QUERY_LOG_FILE.
+    QUERY_LOGGING: str = "off"
+    QUERY_LOG_FILE: str = "./logs/queries.jsonl"
+
+    # Rate-Limiting pro Kanal (in-memory, fixed window): Requests pro Minute
+    # je Client (Portal: Auth-Principal, Teams: Absender-ID). 0 = aus.
+    RATE_LIMIT_PORTAL_PER_MIN: int = 0
+    RATE_LIMIT_TEAMS_PER_MIN: int = 0
+
+    # OpenAPI-Schema-/Dokumentations-Endpoints (/docs, /redoc,
+    # /openapi.json). In Produktion aus (keine Angriffs- und
+    # Aufklärungsfläche); lokal praktisch zum Erkunden.
+    ENABLE_OPENAPI_DOCS: bool = True
+
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "gemma:2b"
     ollama_num_threads: str = "4"
@@ -93,6 +110,9 @@ class Settings(BaseSettings):
     RAG_TOP_K: int = 5
     RAG_MIN_SCORE: float = 0.3
     RAG_MIN_SCORE_GAP: float = 0.1
+    # Eigener Schwellwert des FAQ-Health-Checks (Top-1/Top-2-Margin), bewusst
+    # entkoppelt vom getunten Produktiv-Gate (RAG_MIN_SCORE_GAP).
+    HEALTH_CHECK_MIN_MARGIN: float = 0.1
 
     INTENT_WEIGHT: float = 1.0
     INTENT_MATCH_BONUS: float = 0.15

@@ -137,10 +137,6 @@ async def get_database(update_service: UpdateService = Depends(get_update_servic
     summary="FAQ Health Check",
     description="Runs a complete QA check on new FAQs in an isolated temporary ChromaDB instance.",
 )
-@router.post(
-    "/faq-health-check",
-    response_model=FAQHealthCheckReport,
-)
 async def faq_health_check(
     request: FAQHealthCheckRequest,
     qa_service: FAQHealthCheckService = Depends(get_faq_health_check_service),

@@ -2,6 +2,7 @@ from html import unescape
 import re
 
 from app.config.settings import get_settings
+from app.security.query_filter import QueryFilter, QueryFilterResult
 from app.teams.models import TeamsMessage, TeamsResponse
 
 ADAPTIVE_CARD_CONTENT_TYPE = "application/vnd.microsoft.card.adaptive"
@@ -21,25 +22,24 @@ class TeamsMapper:
     """Map between Bot Framework Activities and the internal Teams models."""
 
     @staticmethod
-    def clean_text(text: str) -> str | None:
-        """Normalize a Teams message for the retrieval pipeline.
+    def filter_text(text: str) -> QueryFilterResult:
+        """Normalize a Teams message and run the central query prefilter.
 
-        Entfernt Bot-Erwähnungen (<at>-Tags, nur in Kanälen), dekodiert
-        HTML-Entities (Teams sendet &amp; &lt; &#39; ...) und verwirft
-        Fragen mit Steuerzeichen oder Überlänge (Injection-/Missbrauchs-
-        vorfilter). ``None`` = nicht verarbeitbar.
+        Entfernt Bot-Erwähnungen (<at>-Tags, nur in Kanälen) und dekodiert
+        HTML-Entities (Teams sendet &amp; &lt; &#39; ...), dann entscheidet
+        der zentrale QueryFilter: Steuerzeichen/Überlänge blockieren (hard),
+        Prompt-Signaturen markieren nur (soft, fürs Query-Logging).
         """
 
         settings = get_settings()
         cleaned = unescape(_AT_MENTION.sub(" ", text))
-        if _CONTROL_CHARS.search(cleaned):
-            return None
-        cleaned = cleaned.strip()
-        if not cleaned:
-            return None
-        if len(cleaned) > settings.TEAMS_MAX_QUERY_LENGTH:
-            return None
-        return cleaned
+        return QueryFilter(max_length=settings.TEAMS_MAX_QUERY_LENGTH).check(cleaned)
+
+    @staticmethod
+    def clean_text(text: str) -> str | None:
+        """Normalized query text, ``None`` wenn nicht verarbeitbar."""
+
+        return TeamsMapper.filter_text(text).text
 
     @staticmethod
     def is_processable_activity(payload: dict) -> bool:

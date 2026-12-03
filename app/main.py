@@ -39,10 +39,18 @@ async def lifespan(app: FastAPI):
 
 
 # Create the FastAPI application instance with the lifespan context manager
+# OpenAPI-/Doku-Endpoints sind in Produktion abschaltbar (ENABLE_OPENAPI_DOCS
+# = false: keine /docs, /redoc, /openapi.json — keine Aufklärungsfläche).
+_docs_kwargs = {} if settings.ENABLE_OPENAPI_DOCS else {
+    "docs_url": None,
+    "redoc_url": None,
+    "openapi_url": None,
+}
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
     lifespan=lifespan,
+    **_docs_kwargs,
 )
 
 

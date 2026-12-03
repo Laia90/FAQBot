@@ -6,6 +6,8 @@ from starlette.background import BackgroundTask
 
 from app.config.settings import get_settings
 from app.dependencies.teams import get_reply_sender, get_teams_service
+from app.security.query_logging import get_query_logger
+from app.security.rate_limit import teams_rate_limit
 from app.teams.auth import BotTokenValidator, TeamAuthError, get_bot_token_validator
 from app.teams.mapper import TeamsMapper, WELCOME_TEXT
 from app.teams.models import TeamsResponse
@@ -72,6 +74,7 @@ async def receive_message(
 ):
 
     settings = get_settings()
+    teams_rate_limit(payload)
 
     if mapper.is_bot_join(payload):
         # Begrüßung, wenn der Bot einer Konversation hinzugefügt wird.
@@ -96,6 +99,15 @@ async def receive_message(
     if not mapper.is_processable_activity(payload):
         # Protokollkonforme Quittung für alle Nicht-Frage-Activities.
         return Response(status_code=200)
+
+    # Query-Logging (off|suspicious|on) — auch blockierte Queries
+    # aufzeichnen; dort tragen die Reason-Codes den Grund mit.
+    filtered = mapper.filter_text(payload.get("text") or "")
+    get_query_logger().log_query(
+        channel="teams",
+        query=filtered.text or (payload.get("text") or "")[:200],
+        reasons=filtered.reasons,
+    )
 
     message = mapper.from_payload(payload)
 
