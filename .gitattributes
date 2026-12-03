@@ -1,0 +1,8 @@
+# Zeilenenden plattformstabil halten:
+# - Shell-Skripte brechen mit CRLF (Git Bash/Linux) → LF erzwingen.
+# - PowerShell-Skripte verarbeiten beides, aber CRLF bleibt die konsistente
+#   Konvention für Windows-Editoren/Signierung; Umlaute in .ps1 brauchen
+#   zusaetzlich einen UTF-8-BOM (Windows PowerShell 5.1 liest BOM-lose
+#   Dateien sonst als ANSI).
+*.sh text eol=lf
+*.ps1 text eol=crlf

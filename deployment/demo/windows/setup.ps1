@@ -1,8 +1,9 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [switch]$InstallOllama,
     [switch]$PullModels,
-    [switch]$InitializeFaq
+    [switch]$InitializeFaq,
+    [switch]$RunEval
 )
 
 Set-StrictMode -Version Latest
@@ -75,22 +76,25 @@ try {
         }
     }
 
-    if ($PullModels -or $InitializeFaq) {
+    if ($PullModels -or $InitializeFaq -or $RunEval) {
         if (-not $OllamaPath) {
             throw 'Ollama is not installed. Install it, then rerun setup.ps1 -PullModels -InitializeFaq.'
         }
     }
 
     if ($PullModels) {
-        & $OllamaPath pull gemma:2b
+        # Embedding-Modell fuer Chroma + Zentroiden (in .env.example konfiguriert).
+        & $OllamaPath pull qwen3-embedding:latest
         if ($LASTEXITCODE -ne 0) {
-            throw 'Downloading the gemma:2b model failed. Make sure Ollama is running, then retry.'
+            throw 'Downloading the qwen3-embedding model failed. Make sure Ollama is running, then retry.'
         }
+        # Decision-Model: im Demo-Standard aus (DECISION_MODEL_WEIGHTS=[0,0,0,0]).
+        # Wer die DM-Features aktiviert, zieht zusaetzlich:
+        #   ollama pull laya:322m-multilingual-bf16
+    }
 
-        & $OllamaPath pull nomic-embed-text
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Downloading the nomic-embed-text model failed. Make sure Ollama is running, then retry.'
-        }
+    if ($RunEval -and -not ($InitializeFaq -or (Test-Path '.\data\chroma'))) {
+        throw '-RunEval needs an indexed FAQ first: run setup.ps1 -InitializeFaq (with Ollama running).'
     }
 
     if ($InitializeFaq) {
@@ -101,12 +105,29 @@ try {
         }
     }
 
+    if ($RunEval) {
+        # Eigener Eval-Lauf auf der lokalen Installation: haengt den Run an die
+        # lokale runs.db (bzw. erstellt sie) und aktualisiert damit das Dashboard.
+        Push-Location $ProjectRoot
+        try {
+            & $Python -m evaluation.evaluate --mode quality
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Evaluation failed. Check that Ollama is running and the embedding model is available.'
+            }
+        } finally {
+            Pop-Location
+        }
+    }
+
     Write-Host ''
     Write-Host 'Setup complete. Start the local demo with .\start.ps1.'
     if (-not $OllamaPath) {
         Write-Host 'Ollama is not installed. Install it, then run .\setup.ps1 -PullModels -InitializeFaq.'
     } elseif (-not $PullModels -or -not $InitializeFaq) {
         Write-Host 'After starting Ollama, run .\setup.ps1 -PullModels -InitializeFaq to download models and index the demo FAQ.'
+    }
+    if (-not $RunEval) {
+        Write-Host 'Optional: .\setup.ps1 -RunEval adds a fresh evaluation run to the local runs.db (dashboard data).'
     }
 } finally {
     Pop-Location

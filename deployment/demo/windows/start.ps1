@@ -1,4 +1,4 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = $PSScriptRoot
 $Python = Join-Path $ProjectRoot '.venv\Scripts\python.exe'

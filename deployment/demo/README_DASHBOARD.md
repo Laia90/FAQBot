@@ -16,6 +16,8 @@ Das Dashboard zeigt Evaluationsmetriken aus der letzten Evaluation:
 
 Das Dashboard liest die Eval-Run-DB (`runs.db`, Standard: `../eval/output/runs.db`, per `EVAL_RUNS_DB` umlenkbar) über die Admin-API (`/admin/eval/…`). Es ist keine Datei mehr manuell zu hinterlegen — die frühere statische `metrics.json` wurde durch den DB-Abruf ersetzt (siehe [Evaluation](../../docs/evaluation.md), Abschnitt Run-DB). Die Run-DB entsteht und wächst mit jedem Evaluations-, Tuning-, Loadtest- und Health-Check-Lauf automatisch; ohne gespeicherte Läufe zeigt das Dashboard keine Daten.
 
+**Im Demo-Paket** ist eine vorgebaute `runs.db` enthalten (Seed-Evaluationslauf auf der Demo-KB), inklusive Cache-Archiv — das Dashboard zeigt also ab dem ersten Start Daten, und eigene Eval-Läufe (`setup.ps1 -RunEval` bzw. `setup.sh --run-eval`, oder `python -m evaluation.evaluate --mode quality`) hängen an dieselbe DB an. Hinweis zur Neuinstallation: Die DB startet dann neu vom Seed-Stand, eine zuvor bestehende Lauf-Historie wird nicht übernommen (siehe demo/README.md). Ein statischer Notfall-Fallback (`dashboard-assets/kpis_latest.json`) existiert im Code, wird aber nur gelesen, wenn beide API-Endpunkte nicht erreichbar sind.
+
 ### Dashboard starten
 
 **Über FastAPI (empfohlen):**

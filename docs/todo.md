@@ -105,12 +105,12 @@ dorthin, statt eigene Run-Pläne zu duplizieren.
       - Feature-Muster-Uniformität: Intent-Regex (content_config
         `fragetyp_filter`) vs. Centroid-Facetten — Entscheidung treffen,
         ob/von wann ein Feature-Konzept das andere ersetzt
-- [ ] **`CENTROID_DM_FALLBACK=True` praktisch testen** — = **R4.2** in
-      [Eval-Runs](eval-runs.md): Qualitätsgewinn vs. Latenz, nur wenn
-      Zentroiden im Sieger-Setup aktiv sind (der Fall: R3.1/R7.1);
-      Voraussetzung `fragetyp`-Fix ist committet. Anmerkung: der Fallback
-      ruft laya — dessen Reranking-Beitrag ist entwertet (R3.2m), der
-      Facetten-Fallback ist davon aber unabhängig.
+- [x] **`CENTROID_DM_FALLBACK=True` praktisch testen** — erledigt (02.12.,
+      R4.2): entwertet — f05_at_recommendation 0.93625 ≈ R7.0/R3.1, der
+      nominale best_f05 0.9412 trägt nicht (Intent wird vom Optimum
+      faktisch auf 0 gefahren, FP↓/FN↑-Trade ohne F0.5-Fortschritt, dafür
+      zusätzlicher laya-Call). Details in [Eval-Runs](eval-runs.md).
+      R4.3 (Jitter, anderer Seed) bestätigte R7.0 als seed-stabil.
 - [x] **Git-Commit** — erledigt: der Altbestand (parameter_tuning/,
       Zentroid-Module, Feature-Factory, Output-Umsortierung) ist seit dem
       19.11. thematisch eingecheckt; seither laufen Doku-/Eval-Arbeiten in
@@ -121,12 +121,40 @@ dorthin, statt eigene Run-Pläne zu duplizieren.
 - [x] ~~Tuning-Ergebnis der Centroid-Gruppe auswerten~~ — erledigt
       (01.12., R3.1: frisch getunt, f05 0.9363, einziger positiv
       getragener Einzelfaktor; Details in [Eval-Runs](eval-runs.md)).
+- [ ] **KB-Revision evaluiern (überarbeitete CSV)** —
+      `../data/DB-Input/Tabelle_Chatbotfragen_ueberarbeitet.csv` (01.12.)
+      liegt bereit, ist aber weder ingestiert noch als Run dokumentiert:
+      ~40 Einträge mit geschärften Antworten und ergänzten Schlüsselwörtern.
+      Vorgehen: `FAQ_INPUT_FILE` umstellen → DB- + Zentroid-Rebuild →
+      Eval-Cache-Rebuild (KB-Inhalt fließt in die Query-Embeddings der
+      Golden-Cases ein, Raw-Scores verfallen) → Quality-Eval gegen den
+      R7.0-/R3.1-Stand (0.9363). Golden-Dataset unverändert lassen
+      (`erwartete_entry_id` bleibt stabil; Antwort-Texte sind nicht Teil
+      der Golden-Rows) — prüfen, ob einzelne Golden-Cases durch die
+      umformulierten Fragen/Keywords ihre Schwierigkeit verlieren.
 - [ ] Intent-Regex vs. Centroid-fragetyp: Gewicht-0-Test im Tuning und
       Regex ggf. ablösen — über die Faktor-Reihe hinaus nicht mehr
       explizit geplant; nur noch sinnvoll, wenn R7.1 als Sieger-Setup
       steht und die Latenz-/Wartungsfrage neu aufgeht.
 - [ ] B.I.-Bericht/Schulungsfolien aktualisieren — Zahlen liegen jetzt
       vor (R3.0 0.9321, R3.1 0.9363, R7.0 0.9363; DM entwertet).
+
+## 2a. Pipeline-Verbesserungen — für später diskutiert (noch nicht geplant)
+
+Ideen aus der Diskussion, bewusst zurückgestellt, bis die Run-Reihe
+(R4/R5) abgeschlossen und ein Sieger-Setup festgezurrt ist. Jede Änderung
+an Retrieval/Reranking ist ein eigener R8-Strang mit Cache-Hard-Signal.
+
+- [ ] **BM25 / hybrides Retrieval** — sparse Ergänzung (oder Fusion, z. B.
+      RRF) zum dichten Chroma-Retrieval; Ziel: die Rest-FN der
+      `grenzfall_stichwoerter`-Kategorie abholen, die im dichten Score
+      untergehen. Braucht: BM25-Index über die KB (Aufbau parallel zum
+      Chroma-Rebuild), Tuning-Gruppe für den Fusionsanteil, KPI-Vergleich
+      gegen R7.0.
+- [ ] Weitere Kandidaten ( Ranking-Reihenfolge noch offen ):
+      Query-Rewriting/HyDE vor dem Retrieval, Cross-Encoder als
+      Reranker-Ersatz (Latenz prüfen), Mehrdeutigkeits-Retrieval
+      (Top-K-Diversität statt reiner Score-Sortierung).
 
 ---
 
@@ -199,6 +227,23 @@ als lokaler Teams-Ersatz, Umsetzung nach Go-Ahead). Kurzliste:
       - Rate-Limiting pro Channel
 - [ ] Security-Review mit der IT vereinbaren, sobald Teams-Anbindung und
       Auth-Anbindung eine erste Version haben
+
+### 3.4 Demo-Deployment — Upgrade auf „Update statt Ersetzen"
+
+- [ ] **Installations-Upgrade statt Neuinstallation** — das Demo-Paket
+      (`deployment/scripts/New-DemoPackage.ps1`) liefert derzeit eine
+      frische Umgebung; eine Neuinstallation startet die Eval-DB von 0
+      (vermerkt im Demo-README). Langfristig: Setup so erweitern, dass ein
+      Update über eine bestehende Installation möglich ist —
+      - existierende `runs.db` übernehmen, wenn `schema_version` +
+        `alembic_version` zur mitgelieferten Code-Version passen
+      - bei Schema-Differenz Migration anstoßen (Alembic-Migrationskette
+        der Run-DB nutzen), statt DB zu verwerfen
+      - gleiches für Chroma-Index/Zentroiden: Rebuild nur bei
+        Fingerprint-/Schema-Änderung, nicht pauschal
+- [ ] Packaged-Seed-DB aktuell halten: Seed-Lauf (R3.1-Konfig auf der
+      Demo-KB) bei jedem Paket-Bau neu erzeugen, damit Dashboard-Startwert
+      und Code-Stand synchron bleiben
 
 ---
 
