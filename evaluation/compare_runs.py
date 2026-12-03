@@ -17,7 +17,9 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-RUNS_DB = Path(__file__).resolve().parents[2] / "eval" / "output" / "runs.db"
+from evaluation.run_db import default_eval_root
+
+RUNS_DB = default_eval_root() / "output" / "runs.db"
 
 KPI_KEYS = (
     "overall_f05",

@@ -47,7 +47,7 @@ LAST_CACHE_META: dict = {}
 
 # ------------------------------------------------------------------ Pfade
 
-REPO_DIR = Path(__file__).resolve().parents[2]
+REPO_DIR = run_db.default_eval_root().parent
 
 GOLDEN_CSV = REPO_DIR / "eval" / "data" / "golden_dataset.csv"
 

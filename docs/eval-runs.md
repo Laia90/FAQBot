@@ -5,20 +5,29 @@ Collection `test6-cosine` (alte KB) bzw. `test6-cosine-rev` (überarbeitete KB,
 R8). Verlauf und Details der abgeschlossenen Serie R1–R7:
 [eval-runs-historie.md](eval-runs-historie.md).
 
+Jeder Lauf steht als Karte mit **Ziel / Setup / Konfiguration / Status /
+Ergebnis**. Abgeschlossene Läufe wandern in die Ergebnis-Tabellen bzw. die
+Historie und werden hier nur noch als Einzeiler geführt.
+
 ---
 
-## Aktueller Beststand (alte KB)
+## Bestand (alte KB, 138 Golden-Cases)
 
-- **R7.0 und R3.1: f05 0.9363** — die beiden Kandidaten fürs Produktiv-Setup:
-  - **R7.0** (Aspekt-Instruktions-Features statt laya): fp 4, keine DM-Kosten
-  - **R3.1** (nur Zentroiden): fp 3, kein laya-Call
-- **DM/laya entwertet**: alle DM-Arme unter Baseline (R3.2 0.9158, R3.2m 0.895)
-- **R4.2** (Zentroiden + DM-Fallback, multilingual): fp 2, aber
-  f05_at_rec 0.9363 — kein F0.5-Gewinn, dafür der Extra-laya-Call.
-  Finale Entscheidung fließt in die Latenz-Reihe (R4.1) ein; mit Basis-laya
-  als Fallback wurde nie gemessen.
-- **R4.3**: seed-stabil (TPE findet nichts Besseres); **R5.1** getilgt
-  (Thresholds kommen aus dem Tuning-Finalize).
+| Lauf | Faktoren | f05_at_rec | tp | fp | wrong | fn | Fazit |
+|---|---|---|---|---|---|---|---|
+| R3.0 | — (Stripped-Baseline) | 0.9298 | 107 | 7 | 0 | 11 | Referenz |
+| R3.2 | DM (laya) | 0.9158 | 100 | 7 | 0 | 18 | laya trägt nichts |
+| R3.2m | DM (multilingual, feingetunt) | 0.895 | — | — | — | — | DM entwertet (kaufte Präzision mit Coverage) |
+| R3.1 | Zentroiden | 0.9363 | 97 | 3 | 0 | 21 | einziger positiv getragener Einzelfaktor |
+| R1.1s | Einzel-Instruktion EN/DE | 0.9298 | 106 | 7 | 0 | 12 | neutral; EN/DE bit-identisch |
+| R7.0 | Aspekt-Instruktions-Features | 0.9363 | 100 | 4 | 0 | 18 | ersetzt laya komplett |
+| R7.1 | Instruktions-Features + Zentroiden | 0.9291 | 97 | 4 | 0 | 21 | kein Mehrwert über Einzelfaktoren |
+| R4.2 | Zentroiden + DM-Fallback | 0.9363 (best 0.9412 nominal) | 94 | 2 | 0 | 24 | entwertet; fp-Bestwert durch Fallback |
+
+**Kandidaten fürs Produktiv-Setup: R7.0 und R3.1** (beide f05 0.9363; R7.0:
+fp 4, keine DM-Kosten; R3.1: fp 3, kein laya-Call). **DM/laya ist entwertet**
+(alle DM-Arme unter Baseline). R4.3 bestätigte seed-Stabilität, R5.1 ist
+getilgt (Thresholds kommen aus dem Tuning-Finalize).
 
 ### Offene Fragestellung: fp=0 / wrong=0
 
@@ -34,114 +43,79 @@ vorhandenen Caches (analytische Gate-Sweep, alle Threshold-Paare):
 
 wrong=0 gilt an allen offiziellen Punkten bereits. fp=0 per Threshold allein
 kostet die halbe Coverage — nötig wäre ein **constrained Re-Tuning**
-(tp max unter fp=0/wrong=0) pro Arm, ggf. kombiniert mit einer
-KB-Revision Runde 2. Vorbehalte: nur 20 Unanswerables im Golden-Set
-(statistisch dünn); Golden-Staleness kann FPs erklären, aber nicht
-rechtfertigen (siehe R8).
+(tp max unter fp=0/wrong=0) pro Arm, ggf. kombiniert mit einer KB-Revision.
+Vorbehalte: nur 20 Unanswerables im Golden-Set (statistisch dünn);
+Golden-Staleness kann FPs erklären, aber nicht rechtfertigen (siehe R8).
 
 ---
 
-## Ergebnis-Übersicht (alte KB, 138 Golden-Cases)
+## Abgeschlossene Läufe der aktuellen Serie
 
-| Lauf | Faktoren | f05_at_rec | tp | fp | wrong | fn | Fazit |
-|---|---|---|---|---|---|---|---|
-| R3.0 | — (Stripped-Baseline) | 0.9298 | 107 | 7 | 0 | 11 | Referenz |
-| R3.2 | DM (laya) | 0.9158 | 100 | 7 | 0 | 18 | laya trägt nichts |
-| R3.2m | DM (multilingual, feingetunt) | 0.895 | — | — | — | — | DM entwertet (kaufte Präzision mit Coverage) |
-| R3.1 | Zentroiden | 0.9363 | 97 | 3 | 0 | 21 | einziger positiv getragener Einzelfaktor |
-| R1.1s-b | Einzel-Instruktion DE | 0.9298 | 106 | 7 | 0 | 12 | neutral |
-| R1.1s | Einzel-Instruktion EN | 0.9298 | 106 | 7 | 0 | 12 | bit-identisch zu DE |
-| R7.0 | Aspekt-Instruktions-Features | 0.9363 | 100 | 4 | 0 | 18 | ersetzt laya komplett |
-| R7.1 | Instruktions-Features + Zentroiden | 0.9291 | 97 | 4 | 0 | 21 | kein Mehrwert über Einzelfaktoren |
-| R4.2 | Zentroiden + DM-Fallback | 0.9363 (best 0.9412 nominal) | 94 | 2 | 0 | 24 | entwertet; fp-Bestwert durch Fallback |
+### R8 — KB-Revision (Collection `test6-cosine-rev`) — ABGESCHLOSSEN
+
+- **Ziel**: messen, was die überarbeitete Quelldatei (64 Entries: 34
+  Antworten geschärft, 15 ehemals leere gefüllt, 5 Fragen umformuliert) auf
+  demselben Golden-Set bringt. KB-Qualitätsmessung, kein Config-Vergleich.
+- **Setup**: R3.1-Arm, frisch getunt (5000 Trials); Env-Overrides
+  (`CHROMA_COLLECTION=test6-cosine-rev`, `DB_PATH=../data/chroma-rev`),
+  Update via `POST /admin/update-db`, Haupt-Cache/-Collection unangetastet.
+- **Ergebnis**: Tuning `92138d44` (best_f05 0.9387, Plateau-Empfehlung
+  **f05_at_rec 0.9340**, tp 99 / fp 4 / fn 19 / wrong 0), Quality `55a2d77f`
+  (0.9340 reproduziert, Precision 96.1 %), Health-Check der Rev-Collection
+  PASS (64/64 Selbst-Retrieval, keine Duplikat-Paare).
+- **Fazit**: **kein Fortschritt** gegen R7.0 (0.9363; −1 tp, fp gleich).
+  6 Alt-Probleme behoben, aber 12 Gate-FNs trotz korrektem Retrieval — der
+  Tuner kaufte die Rev-KB-Raw-Scores mit ~0.12 höherem Threshold
+  (RAG_MIN_SCORE 0.873 statt 0.750, GAP 0.019). Der Urlaubs-/Formular-Cluster
+  (21/23/24/42/43/47) bleibt verwoben: 7 wrong-entry-Fälle (andere
+  Verteilung); #136/#137 NEU falsch — die Umformulierung von 42 hat die
+  Verwirrung verlagert. **Solange die Quasi-Duplikate im Cluster stehen,
+  holt auch das Tuning nichts raus** → Quelle v3 mit Merge-/Split-Liste
+  (R9), Golden-Set-Anpassung parallel (R6).
+- Details zu Erwartungs-Flips und Blind spots: Session-Analysen 03.12.,
+  zusammengefasst in `docs/todo.md` (Quelle v3 + Golden v2).
 
 ---
 
 ## Aktive & geplante Läufe
 
-### R8 — KB-Revision (Collection `test6-cosine-rev`)
+### R9 — Quelle v3 + Golden v2 (neue Collection, nach CSV-Review)
 
-**Ziel**: messen, was die überarbeitete Quelldatei
-(`../data/DB-Input/Tabelle_Chatbotfragen_ueberarbeitet.csv`, 64 Entries:
-34 Antworten geschärft, 15 ehemals leere gefüllt, 5 Fragen umformuliert)
-auf demselben Golden-Set bringt. **KB-Qualitätsmessung, kein Config-Vergleich**
-— die Serie R1–R7 bleibt Referenz auf der alten KB.
-
-**Setup**: separater Server mit Env-Overrides (`CHROMA_COLLECTION=
-test6-cosine-rev`, `DB_PATH=../data/chroma-rev`, `FAQ_INPUT_FILE=<
-überarbeitete CSV>`); Update via `POST /admin/update-db` (64/64, Zentroiden
-gebaut). Haupt-Cache/-Collection unangetastet.
-
-**Konfiguration**: R3.1-Arm (Intent+Keyword+Zentroiden, frisch getunt,
-5000 Trials) — Latenz-Grund. R4.2-Arm nur bei Bedarf nachziehen.
-
-**Mapping-Check**: alle 48 Golden-Expected-IDs existieren, keine ID-Tauschs;
-4 der 5 umformulierten Fragen sind Golden-referenziert (5, 24, 42, 53) —
-können leichter werden.
-
-**Erwartete Flips (Golden-Staleness)** — erklärbar, aber **nicht akzeptabel**;
-jeder FP-Ausgang ist Arbeitsliste für die KB-Revision Runde 2 ODER eine
-Golden-Umkandidierung, je nachdem, ob das Bot-Verhalten richtig war:
-
-| Golden-Case | Kategorie | Konflikt |
-|---|---|---|
-| „Wie buche ich Urlaub?" | negativ | Entries 47/24 beantworten das nun — FP by design; falls Verhalten richtig: Umkandidierung auf 47 |
-| „Wo finde ich Anträge und Formulare für Urlaub und Freistellungen?" | positiv, erw. 42 | neues Entry 47 deckt Antrag-Abgabe ab — wrong_entry-Risiko 42↔47 |
-| „Welche Telefonnummer hat mein Fachanleiter?" | fast_treffer | Entry 37 hat jetzt Pointer-Antwort — Gate-Accept möglich |
-| „Wann ist die Mittagspause in meinem Fachbereich genau?" | fast_treffer | Entry 53 Pointer-Antwort — gleicher Fall |
-
-Grauzonen: Kurse parallel (28), Urlaub ohne Genehmigung / Freistellung ohne
-Unterschrift (24/47), Kantine heute (50), Meeting-Raum EN (12).
-
-**Blind spots**: die 15 gefüllten Entries sind im Golden-Set nicht
-referenziert — der Revision-Nutzen ist nur über Nebenwirkungen sichtbar.
-3–5 neue Positive-Cases gehören in die R6-Erweiterung (nach den
-Vergleichsläufen, Hard-Signal).
-
-**Interpretationsrahmen**: fp=0/wrong=0 bleibt hartes Ziel. Konkrete,
-nicht-Stale FPs → KB-Revision Runde 2 mit der FP-Liste als Worklist, danach
-constrained Re-Tuning auf der überarbeiteten KB.
-
-**Status**: [x] Tuning (03.12., 5000 Trials): best_f05 **0.9387** (Trial 2117),
-Empfehlung auf robuster Plateau-Stelle **f05_at_rec 0.9340**; Counts am
-Optimum tp 99 / fp 4 / fn 19 / wrong 0. Getunte Gate-Werte deutlich anders
-als R3.1-alt: RAG_MIN_SCORE 0.873 (statt 0.750), GAP 0.019.
-[x] Quality-Eval (R3.1-Config, Plateau-Werte): **f05 0.9340 reproduziert**
-(tp 99 / fp 4 / fn 19 / wrong 0, Precision 96.1 %) — Profil `R8.env`.
-Run-DB: Tuning `92138d44`, Quality `55a2d77f`, Health-Check der Rev-Collection
-PASS (64/64 Selbst-Retrieval, keine Duplikat-Paare).
-
-**Vergleich gegen Alt-KB** (R7.0: 0.9363, tp 100 / fp 4 / fn 18): die KB-
-Revision allein ist **kein Fortschritt** (−1 tp, fp gleich). Fehlerklassen-
-Verschiebung: 6 Alt-Probleme behoben (#84 Drucker-ambiguous, #115 Logbuch,
-#122 Drucker-Stichwörter, #10 OneDrive, #35 lange Frage, #127 WhatsApp-Krank-
-meldung), aber 12 Gate-FNs trotz korrektem Retrieval — der Tuner kaufte die
-Rev-KB-Raw-Scores mit einem ~0.12 höheren Threshold. Und der
-Urlaubs-/Formular-Cluster (21/23/24/42/43/47) bleibt verwoben: 7 wrong-entry-
-Fälle (alt: 7, andere Verteilung); #136/#137 sind NEU falsch — die
-Umformulierung von 42 („Druckvorlagen") hat die Verwirrung verlagert, nicht
-behoben. Fazit: solange die Quasi-Duplikate im Cluster stehen, holt auch das
-Tuning nichts raus. → KB-Revision Runde 2 mit Merge-Liste (siehe Session-
-Analysen 03.12.), danach Re-Tuning; Golden-Set-Anpassung parallel (R6).
+- **Ziel**: zweite KB-Revision mit Cluster-Bearbeitung statt Einzelfixen —
+  Merges 21+24a+43+47a / 23+47b, Split 24b (Wer unterschreibt) und 53a/53b
+  (Wann/Wer Pausen), 13 ohne `pause`-KW, 30 geschärft, Keyword-Fixes; dazu
+  Golden v2 (158 Cases) mit Remaps und Coverage-Cases für die neu
+  getrennten/pflenzen Entries.
+- **Setup**: Server mit neuer Collection starten → Update → ID-Mapping-Check
+  (Mapping-Korrektheit, nicht nur Existenz) → Tuning + Quality-Eval im
+  Hintergrund.
+- **Konfiguration**: R3.1-Konfig als Basis (beste Latenz; R4.2-Fallback nur
+  falls nötig). Golden v2 lässt die Vergleichsbasis nicht zu — Ergebnis-
+  vergleich nur gegen R8 auf derselben Golden-Basis bzw. absolut (fp/wrong).
+- **Danach entscheiden**: lohnen sich schärfere Thresholds / constrained
+  Re-Tuning / abweichende Konfig auf der sauberen KB?
 
 ### R4.1 — Loadtest-Matrix auf der Sieger-Config
 
-Latenzbilanz R7.0 vs. R3.1 vs. R4.2-Setup (Fallback-Latenzfrage). 30 min je
-Arm wie gehabt; Latenz-Signatur/KPI-Assoziation (`aac99ed`) stellt sicher,
-dass Loadtests nur bei latenzrelevanter Änderung nötig sind.
+- **Ziel**: Latenzbilanz R7.0 vs. R3.1 vs. R4.2-Setup (Fallback-Latenzfrage).
+- **Setup**: 30 min je Arm wie gehabt; Latenz-Signatur/KPI-Assoziation
+  (`aac99ed`) stellt sicher, dass Loadtests nur bei latenzrelevanter
+  Änderung nötig sind.
 
 ### R5.2 / R5.3 — Health-Check-Realtest & Fingerprint-Abgleich
 
-Quelldatei mutieren (deterministischer Tippfehler + geänderte Antwort) →
-Fingerprint-Differenz + Bericht prüfen; Signatur vs.
-`latest_collection_fingerprint` in runs.db. Modellunabhängig, jederzeit
-lauffähig.
+- **Ziel**: Quelldatei mutieren (deterministischer Tippfehler + geänderte
+  Antwort) → Fingerprint-Differenz + Bericht prüfen; Signatur vs.
+  `latest_collection_fingerprint` in runs.db.
+- **Setup**: modellunabhängig, jederzeit lauffähig.
 
 ### R6 — Golden-Set-Erweiterung
 
-Frage-Mehrdeutigkeiten erweitern (großzügigere Grenzfälle) + 3–5 Positive-Cases
-für die 15 gefüllten R8-Entries — **erst nach allen Vergleichsläufen**;
-Golden-Rows sind ein Hard Signal und entwerten die Vergleichsbasis.
+- **Ziel**: Frage-Mehrdeutigkeiten erweitern (großzügigere Grenzfälle) +
+  Positive-Cases für die neu gefüllten/g trennten Entries.
+- **Setup**: **erst nach allen Vergleichsläufen**; Golden-Rows sind ein Hard
+  Signal und entwerten die Vergleichsbasis. Bei R9 ist die Erweiterung Teil
+  des Golden-v2-Baus, nicht ein separater Lauf.
 
 ---
 

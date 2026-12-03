@@ -71,13 +71,21 @@ def _weights_match(live: dict, cached: dict) -> bool:
                 return False
         elif a != b:
             return False
-    for key in ("dm_weights", "centroid_facet_weights", "instruction_weights"):
+    for key in ("dm_weights", "instruction_weights"):
         a, b = list(live.get(key) or []), list(cached.get(key) or [])
+        # Inaktivität ist doppelt codiert: leere Liste (Feature aus) oder
+        # lauter 0-Gewichte (Feature deklariert, ohne Beitrag) — beides
+        # bedeutet keinen Score-Anteil und soll als gleich gelten.
+        if all(abs(float(x)) <= _WEIGHT_TOLERANCE for x in a) and \
+                all(abs(float(y)) <= _WEIGHT_TOLERANCE for y in b):
+            continue
         if len(a) != len(b):
             return False
         if any(abs(float(x) - float(y)) > _WEIGHT_TOLERANCE for x, y in zip(a, b)):
             return False
-    # Facetten-Gewichte sind im Run-Snapshot namentlich abgelegt.
+    # Facetten-Gewichte sind im Run-Snapshot namentlich abgelegt; der Live-
+    # Snapshot führt sie zusätzlich positionell (siehe production_run_id) —
+    # verglichen wird nur die namenbasierte Form.
     live_by_name = live.get("centroid_facet_weight_by_name") or {}
     cached_by_name = cached.get("centroid_facet_weight_by_name") or {}
     if set(live_by_name) != set(cached_by_name):

@@ -31,7 +31,7 @@ from pathlib import Path
 
 from evaluation import run_db
 
-EVAL_OUTPUT = Path(__file__).resolve().parents[2] / "eval" / "output"
+EVAL_OUTPUT = run_db.default_eval_root() / "output"
 
 TS_DASH = re.compile(r"(\d{4}-\d{2}-\d{2})_([\d]{2}-[\d]{2}-[\d]{2})")
 TS_COMPACT = re.compile(r"(\d{8})_?(\d{6})")

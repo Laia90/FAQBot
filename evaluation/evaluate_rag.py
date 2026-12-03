@@ -44,10 +44,14 @@ from evaluation.eval_lib import (
     load_cases,
     resolve_snapshot_weights,
     save_cache,
+    weights_snapshot,
 )
 
-GOLDEN_CSV = Path(__file__).resolve().parents[2] / "eval" / "data" / "golden_dataset.csv"
-OUTPUT_PATH = (Path(__file__).resolve().parents[2] / "eval" / "output"
+from evaluation.run_db import default_eval_root
+
+_EVAL_ROOT = default_eval_root()
+GOLDEN_CSV = _EVAL_ROOT / "data" / "golden_dataset.csv"
+OUTPUT_PATH = (_EVAL_ROOT / "output"
                / "Qualitätsevaluation" / f"results_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.csv")
 
 # Known, accepted limitations of the current architecture.
@@ -455,7 +459,11 @@ def _record_quality_run_in_db(case_results, cases, settings, weights) -> None:
             golden_hash=run_db.file_hash(GOLDEN_CSV),
             inputs_hash=cache_inputs_hash(),
             config_hash=run_db.config_hash(
-                cases[0].weights_snapshot if cases else {},
+                # Frischer Cache-Build setzt am Case kein weights_snapshot
+                # (None) — dann auf die Live-Snapshot-Werte ausweichen.
+                (cases[0].weights_snapshot
+                 if cases and cases[0].weights_snapshot
+                 else weights_snapshot()),
                 extra={
                     "RAG_MIN_SCORE": settings.RAG_MIN_SCORE,
                     "RAG_MIN_SCORE_GAP": settings.RAG_MIN_SCORE_GAP,

@@ -35,10 +35,26 @@ from app.config.settings import get_settings
 # vermeiden (eval_lib importiert dieses Modul fürs Cache-Archiv).
 # Über die Env-Variable ``EVAL_RUNS_DB`` kann die DB umgelenkt werden
 # (u. a. Tests, die die reale Run-DB nicht anfassen sollen).
+def default_eval_root() -> Path:
+    """``eval/``-Wurzel — layout-tolerant zwischen Repo und Demo-Paket.
+
+    Repo-Layout: evaluation/ liegt im Projektroot (``code/``), eval/ eine
+    Ebene darüber → parents[2]. Paket-Layout: app/, evaluation/ und eval/
+    sind Geschwister im Paketroot → parents[1]. Erkennung: der erste
+    Vorfahr, der sowohl ``app/`` als auch ``eval/`` enthält; ohne Treffer
+    gilt der Repo-Fallback parents[2].
+    """
+    here = Path(__file__).resolve()
+    for base in here.parents[1:]:
+        if (base / "app").is_dir() and (base / "eval").is_dir():
+            return base / "eval"
+    return here.parents[2] / "eval"
+
+
 RUNS_DB = (
     Path(os.environ["EVAL_RUNS_DB"])
     if os.environ.get("EVAL_RUNS_DB")
-    else Path(__file__).resolve().parents[2] / "eval" / "output" / "runs.db"
+    else default_eval_root() / "output" / "runs.db"
 )
 
 # Hard-Signale: Schlüssel des weights_snapshot(), deren Änderung einen

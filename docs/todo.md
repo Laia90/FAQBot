@@ -1,6 +1,6 @@
 # TODO / Roadmap — FAQ-Bot
 
-Stand: 2026-12-02. Kurzfristige Arbeitspakete und mittlere Roadmap-Items
+Stand: 2026-12-03. Kurzfristige Arbeitspakete und mittlere Roadmap-Items
 (Teams, Auth, Golden-Dataset-Automatisierung) in einem Dokument; ausstehende
 Punkte aus der laufenden Session oben, Roadmap unten. Geplante/bewertete
 Eval-Läufe leben in `docs/eval-runs.md` — dieses Dokument verweist nur
@@ -9,6 +9,60 @@ dorthin, statt eigene Run-Pläne zu duplizieren.
 ---
 
 ## 1. Kurzfristig (laufende Session)
+
+- [ ] **Quelle v3 + Golden v2: Review ausstehend** — `data/DB-Input/Tabelle_Chatbotfragen_v3.csv`
+      (63 Einträge: A-Cluster-Merges 21+24a+43+47a / 23+47b, Split 24b
+      „Wer muss das Urlaubsformular unterschreiben?", Split 53a/53b,
+      13 ohne `pause`-KW, 30 geschärft, Keyword-Fixes 38/5/8/14/26/29/55/46,
+      timetracking aus 21 entfernt) und `eval/data/golden_dataset_v2.csv`
+      (158 Cases, Remaps 43→21/24→42/53a+b, neue Coverage-Cases für
+      früher leere Einträge + 24 + 66, drei mehrdeutig-Cases 46/6/42)
+      sind geschrieben und warten auf manuelle Durchsicht. Nach GO:
+      Server mit neuer Collection starten → Update → ID-Mapping-Check →
+      Tuning + Quality-Eval (R9) im Hintergrund; Ergebnisse bestimmen,
+      ob weitere Läufe (schärfere Thresholds, abweichende Konfig)
+      auf der neuen KB lohnen.
+- [x] **Health-Check v2** — erledigt (03.12.): Cosine-Raum passend zum
+      Produktiv-Index (Duplikate 0.125 Distanz, Margin-Schwelle jetzt aus
+      `RAG_MIN_SCORE_GAP` statt hartcodierter 0.1 aus L2-Zeiten);
+      Duplikat-/Cluster-/Embedding-Prüfung nutzen gespeicherte Vektoren
+      (`TempChromaStore.get_embeddings()`) statt Neu-Embeddings; drei neue
+      WARN-Prüfungen: Frage-Cluster (≥ 3 gegenseitig ähnliche Fragen),
+      Fragetyp-Mix (eine Frage, mehrere Fragetypen → Split-Kandidaten),
+      Keyword-Hygiene (leer/Tippfehler-/Fremdsprach-Verdacht, fuzzy ≥ 0.8);
+      Report-Cache über `source_fingerprint` + `config_fingerprint`;
+      bewusst NICHT: Paraphrasen-Probes, Gate vor dem Update (Arbeitsregel,
+      nicht Code), Embeddings aus der Produktiv-DB. Tests: 17 grün.
+      Doku: `docs/faq-pflege-anleitung.md` (Abschnitte 4.5–4.7),
+      `docs/evaluation.md` (Health-Check v2).
+- [x] **KB-Revision evaluiert (R8)** — erledigt (03.12.): überarbeitete
+      CSV auf `test6-cosine-rev`, R3.1-Config; f05_at_recommendation
+      0.9340 vs. R7.0 0.9363 — keine Verbesserung, KB-Überarbeitung
+      allein zieht die Rest-FN nicht. Konsequenz: Cluster-Analyse der KB
+      (manuell) → Quelle v3 + Golden v2 (siehe oben). Details in
+      [Eval-Runs](eval-runs.md).
+- [x] **Demo-Deployment umgebaut** — erledigt (03.12.): Skripte nach
+      `deployment/` (windows/ bzw. linux/ je Skript-Paar);
+      `deployment/scripts/New-DemoPackage.ps1` wählt Targets und baut
+      je Target ein Paket mit passenden Skripten, Bash-Pendant
+      `Build-DemoPackage.sh`; Seed-Run-DB im Paket statt JSON
+      (Neuinstallation startet Eval-DB bei 0 — im Demo-README vermerkt;
+      „Update statt Ersetzen" als Roadmap-Item §3.4); `.gitattributes`
+      um `*.ps1 text eol=crlf` erweitert (UTF-8-BOM für Umlaute nötig);
+      OLLAMA_MODEL zurück in `.env.example` (Endpunkte existieren).
+- [x] ~~**`docs/eval-runs.md` lesbar machen**~~ — erledigt (03.12.):
+      Lauf-Karten mit Ziel/Setup/Status statt chronologischem Anhang;
+      R8 auf Ergebnis verdichtet, R9 als Planungs-Karte ergänzt;
+      Konventionen/Metrik/Cache unverändert.
+- [x] **`/admin/eval/production` 404 im Demo-Paket** — behoben (03.12.):
+      zwei Bugs in `_weights_match` (app/services/eval_runs_service.py):
+      (1) Centroid-Facetten-Gewichte wurden positionell verglichen, liegen
+      im Run-Snapshot aber namentlich (`centroid_facet_weight_by_name`) —
+      Vergleich auf die namenbasierte Form umgestellt; (2) inaktive Features
+      sind doppelt codiert (leere Liste vs. lauter 0-Gewichte) und werden
+      jetzt als gleich behandelt. Verifiziert: Live-Snapshot aus
+      `.env.example`-Werten matcht den Seed-Run `3fdc2e09`. Demo-Pakete
+      neu gebaut (`dist/FAQ-Bot-demo-5-windows|linux.zip`).
 
 - [x] DM-Ersatz-Experimente (19.11.): DM=0 mit/ohne Zentroid-DM-Fallback
       getunt und bewertet — beide unter Baseline (F0.5 0.901 bzw. 0.859 vs.
@@ -121,23 +175,15 @@ dorthin, statt eigene Run-Pläne zu duplizieren.
 - [x] ~~Tuning-Ergebnis der Centroid-Gruppe auswerten~~ — erledigt
       (01.12., R3.1: frisch getunt, f05 0.9363, einziger positiv
       getragener Einzelfaktor; Details in [Eval-Runs](eval-runs.md)).
-- [ ] **KB-Revision evaluiern (überarbeitete CSV)** —
-      `../data/DB-Input/Tabelle_Chatbotfragen_ueberarbeitet.csv` (01.12.)
-      liegt bereit, ist aber weder ingestiert noch als Run dokumentiert:
-      ~40 Einträge mit geschärften Antworten und ergänzten Schlüsselwörtern.
-      Vorgehen: `FAQ_INPUT_FILE` umstellen → DB- + Zentroid-Rebuild →
-      Eval-Cache-Rebuild (KB-Inhalt fließt in die Query-Embeddings der
-      Golden-Cases ein, Raw-Scores verfallen) → Quality-Eval gegen den
-      R7.0-/R3.1-Stand (0.9363). Golden-Dataset unverändert lassen
-      (`erwartete_entry_id` bleibt stabil; Antwort-Texte sind nicht Teil
-      der Golden-Rows) — prüfen, ob einzelne Golden-Cases durch die
-      umformulierten Fragen/Keywords ihre Schwierigkeit verlieren.
+- [x] ~~KB-Revision evaluiern (überarbeitete CSV)~~ — erledigt (03.12., R8):
+      siehe Kurzfristig oben — 0.9340 vs. 0.9363, keine Verbesserung;
+      Nachfolger ist die Quelle-v3-Reihe (R9).
 - [ ] Intent-Regex vs. Centroid-fragetyp: Gewicht-0-Test im Tuning und
       Regex ggf. ablösen — über die Faktor-Reihe hinaus nicht mehr
       explizit geplant; nur noch sinnvoll, wenn R7.1 als Sieger-Setup
       steht und die Latenz-/Wartungsfrage neu aufgeht.
 - [ ] B.I.-Bericht/Schulungsfolien aktualisieren — Zahlen liegen jetzt
-      vor (R3.0 0.9321, R3.1 0.9363, R7.0 0.9363; DM entwertet).
+      vor (R3.0 0.9321, R3.1 0.9363, R7.0 0.9363, R8 0.9340; DM entwertet).
 
 ## 2a. Pipeline-Verbesserungen — für später diskutiert (noch nicht geplant)
 
@@ -219,7 +265,11 @@ als lokaler Teams-Ersatz, Umsetzung nach Go-Ahead). Kurzliste:
       - Query-Vorfilter (Länge, Steuerzeichen, Prompt-Struktur-Signaturen)
       - DM-Outputs nur als Label-Auswahl aus der erwarteten Liste akzeptieren
         (passiert bereits; formalisieren/absichern)
-      - Logging von verdächtigen Queries für spätere Musteranalyse
+      - Query-Logging DREIstufig (Entscheidung 03.12.):
+        `QUERY_LOGGING=off | suspicious | on` — default off (Datenschutz);
+        suspicious = nur vom Vorfilter markierte Queries mit Reason-Codes;
+        on = alle Queries, ausdrücklich für organisierte Tester-Sessions.
+        Regelung, welcher Modus produktiv gilt, bleibt bewusst später.
 - [ ] **Restliche Basics durchziehen** (wenn Auth steht):
       - HTTPS-Erzwingung/Konfiguration hinter Reverse Proxy klären
       - Secrets nicht in Repo-Dateien (`.env` review, Deployment sauber trifft)

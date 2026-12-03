@@ -1669,15 +1669,17 @@ def print_summary(kpis: dict) -> None:
 
 if __name__ == '__main__':
     import argparse
-    
+    from evaluation.run_db import default_eval_root
+
+    _eval_output = default_eval_root() / 'output'
     parser = argparse.ArgumentParser(description='Generate KPIs from RAG evaluation files')
     parser.add_argument('--dir', '-d', type=Path, nargs='*',
-                        default=[Path(__file__).resolve().parents[1].parent / 'eval' / 'output' / dir_name
+                        default=[_eval_output / dir_name
                                  for dir_name in ('Qualitätsevaluation', 'Loadtest')],
                         help='Directories containing evaluation files (multiple allowed; '
                              'default: eval/output/Qualitätsevaluation and eval/output/Loadtest)')
     parser.add_argument('--output', '-o', type=Path,
-                        default=Path(__file__).resolve().parents[1].parent / 'eval' / 'output' / 'KPIs' / 'kpis.json',
+                        default=_eval_output / 'KPIs' / 'kpis.json',
                         help='Output JSON file')
     parser.add_argument('--quiet', '-q', action='store_true',
                        help='Suppress console output')
