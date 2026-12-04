@@ -142,7 +142,10 @@ CREATE TABLE IF NOT EXISTS loadtest_requests (
     seq         INTEGER NOT NULL,
     started_at  TEXT,
     duration_ms REAL,
-    status      TEXT                          -- ok | error …
+    status      TEXT,                         -- ok | error …
+    case_id     TEXT,                         -- Schema 4: Workload-Case
+    endpoint    TEXT,                         -- Schema 4: gemessener Endpunkt
+    error_type  TEXT                          -- Schema 4: Fehlerart (Timeout/HTTP …)
 );
 CREATE INDEX idx_loadtest_run ON loadtest_requests(run_id);
 
@@ -466,3 +469,28 @@ ist:
   Compare-Sicht zeigt sie gekürzt (`note`-Spalte).
 - **Migration:** Bestands-DBs erhalten die Spalte beim nächsten `_connect`
   automatisch; alte Zeilen haben `description = NULL`.
+
+## 18. Schema 4 — Loadtest-Detaildaten um Case/Endpoint/Fehler erweitert (04.12.)
+
+- **Neu:** Spalten `loadtest_requests.case_id`, `.endpoint`, `.error_type`
+  (per `ALTER TABLE` migriert, idempotent in `init_db`;
+  `SCHEMA_VERSION = 4`) — die rohen Profiler-CSV-Spalten
+  (`Case ID`, `Endpoint`, `Error Type`), die zuvor beim Übernehmen
+  verworfen wurden.
+- **Zweck:** per-Case-Latenzanalyse (welche Workload-Fragen sind langsam?)
+  und Fehlerart-Attribution aus der DB heraus — vorher nur über die
+  Profiler-CSVs möglich, die der Looper mit Run-ID im Dateinamen schreibt
+  und damit nicht stabil über `load-test-quick.csv` auffindbar waren.
+- **Beschicken:** `request_looper.main()` liest nach `loop_requests` die
+  Profiler-CSV(s) unter dem tatsächlichen Dateinamen
+  (`stem-<run_id>.csv`, je Thread-Stufe eine eigene Datei) und
+  `record_loadtest_requests` mappt die CSV-Spalten 1:1. Zusätzlich läuft
+  `runs.description` (Arm-Beschreibung via `--note`/`EVAL_DESCRIPTION`)
+  jetzt auch für Loadtest-Runs.
+- **Migration:** Bestands-DBs erhalten die Spalten beim nächsten
+  `_connect` automatisch; alte Zeilen haben `NULL`. Reiner Zusatz, keine
+  bestehenden Keys geändert — Qualitäts-/Tuning-Runs unverändert.
+- **Begleit-Fix:** der Readback-Pfad im Looper war bisher fix
+  (`load-test-quick.csv`) und verfehlte die UUID-Dateien → seit dem
+  UUID-Naming (12.11.) landeten keine Loadtest-Zeilen in der DB und Runs
+  blieben auf `status='running'` stehen. Mit Schema 4 behoben.

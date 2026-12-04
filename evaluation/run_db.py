@@ -77,7 +77,7 @@ def hard_signals_of(snapshot: dict) -> dict:
     """Extrahiert die Hard-Signale aus einem weights_snapshot()."""
     return {k: snapshot.get(k) for k in HARD_SIGNAL_KEYS}
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -124,7 +124,10 @@ CREATE TABLE IF NOT EXISTS loadtest_requests (
     seq         INTEGER NOT NULL,
     started_at  TEXT,
     duration_ms REAL,
-    status      TEXT
+    status      TEXT,
+    case_id     TEXT,
+    endpoint    TEXT,
+    error_type  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_loadtest_run ON loadtest_requests(run_id);
 
@@ -205,6 +208,11 @@ def init_db(conn: sqlite3.Connection) -> None:
         "ALTER TABLE tuning_runs ADD COLUMN tuning_groups TEXT",
         # Schema 3: freitextliche Lauf-Beschreibung („was war dieser Lauf?").
         "ALTER TABLE runs ADD COLUMN description TEXT",
+        # Schema 4: Loadtest-Detaildaten um Case/Fehler/Endpoint erweitern
+        # (per-Case-Latenzanalyse; Endpoint steht sonst nur in runs.notes).
+        "ALTER TABLE loadtest_requests ADD COLUMN case_id TEXT",
+        "ALTER TABLE loadtest_requests ADD COLUMN endpoint TEXT",
+        "ALTER TABLE loadtest_requests ADD COLUMN error_type TEXT",
     ):
         try:
             conn.execute(alter)
@@ -655,7 +663,8 @@ def record_loadtest_requests(run_id: str | None, rows: list[dict],
     """Detaildaten eines Loadtests (aps-Middleware-Profiler-CSV-Format).
 
     CSV-Spalten: ``Run ID, Request ID, Case ID, Endpoint, Status Code,
-    Duration (ms), Error Type``.
+    Duration (ms), Error Type``. Schema 4 sichert zusätzlich ``Case ID``,
+    ``Endpoint`` und ``Error Type`` — Basis für per-Case-Latenzanalysen.
     """
     if not run_id or not rows:
         return
@@ -663,13 +672,17 @@ def record_loadtest_requests(run_id: str | None, rows: list[dict],
         with closing(_connect(path)) as conn:
             conn.executemany(
                 "INSERT INTO loadtest_requests (run_id, seq, started_at,"
-                " duration_ms, status) VALUES (?,?,?,?,?)",
+                " duration_ms, status, case_id, endpoint, error_type)"
+                " VALUES (?,?,?,?,?,?,?,?)",
                 [
                     (run_id, i,
                      r.get("Timestamp") or r.get("started_at"),
                      _num(r.get("Duration (ms)") or r.get("duration_ms")),
                      r.get("Status Code") or r.get("Verdict")
-                     or r.get("status"))
+                     or r.get("status"),
+                     r.get("Case ID") or r.get("case_id"),
+                     r.get("Endpoint") or r.get("endpoint"),
+                     r.get("Error Type") or r.get("error_type"))
                     for i, r in enumerate(rows)
                 ],
             )

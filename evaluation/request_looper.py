@@ -365,7 +365,11 @@ async def main() -> None:
                 "repeats": repeats,
             }
         )
-        run_id = run_db.start_run("loadtest", notes=notes)
+        run_id = run_db.start_run(
+            "loadtest",
+            notes=notes,
+            description=os.environ.get("EVAL_DESCRIPTION"),
+        )
         try:
             await loop_requests(
                 thread_range=thread_range,
@@ -381,10 +385,28 @@ async def main() -> None:
             run_db.finish_run(run_id, "failed")
             raise
         # Messwerte aus der Profiler-CSV in die Run-DB übernehmen
-        # (fehlertolerant — der Loadtest-Ertrag bleibt erhalten).
+        # (fehlertolerant — der Loadtest-Ertrag bleibt erhalten). Die
+        # Profiler-CSVs tragen die Run-ID im Dateinamen
+        # (loop_requests: stem-<run_id>.csv; je Thread-Stufe eine eigene
+        # Datei) — exakt dieselbe Namensbildung hier nachvollziehen.
+        output_path = Path(csv_path)
+        thread_values = list(dict.fromkeys(thread_range))
+        rows: list[dict] = []
+        for thread_index, num_threads in enumerate(thread_values):
+            file_run_id = (
+                run_id
+                if len(thread_values) == 1
+                else f"{run_id}-threads-{num_threads}-{thread_index + 1}"
+            )
+            part_path = output_path.with_name(
+                f"{output_path.stem}-{file_run_id}{output_path.suffix}"
+            )
+            try:
+                with open(part_path, "r", encoding="utf-8", newline="") as f:
+                    rows.extend(list(csv.DictReader(f)))
+            except OSError as ex:
+                print(f"  run-db: loadtest CSV not readable ({part_path}: {ex}).")
         try:
-            with open(csv_path, "r", encoding="utf-8", newline="") as f:
-                rows = list(csv.DictReader(f))
             run_db.record_loadtest_requests(run_id, rows)
             run_db.finish_run(run_id, "done")
         except OSError as ex:

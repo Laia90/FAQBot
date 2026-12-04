@@ -33,6 +33,7 @@ from evaluation.run_db import (
     record_collection_update,
     record_health_check,
     record_kpi_report,
+    record_loadtest_requests,
     record_quality_run,
     record_tuning_run,
     start_run,
@@ -452,3 +453,53 @@ def test_start_run_stores_description_and_migrates_column(db_path: Path) -> None
     con.close()
     assert "description" in cols
     assert row == ("R3.0", "Stripped-Baseline-Eval nach Re-Tuning")
+
+
+def test_record_loadtest_requests_stores_case_endpoint_error(db_path: Path) -> None:
+    """Schema 4: loadtest_requests um Case ID / Endpoint / Error Type erweitert."""
+    import sqlite3
+
+    run_id = start_run("loadtest", path=db_path, notes="n")
+    assert run_id
+
+    rows = [
+        {
+            "Run ID": "ignored-file-run-id",
+            "Request ID": "req-1",
+            "Case ID": "C07",
+            "Endpoint": "http://127.0.0.1:8000/chat/quick",
+            "Status Code": 200,
+            "Duration (ms)": 1050.5,
+            "Error Type": "",
+        },
+        {
+            "Run ID": "ignored-file-run-id",
+            "Request ID": "req-2",
+            "Case ID": "C11",
+            "Endpoint": "http://127.0.0.1:8000/chat/quick",
+            "Status Code": 500,
+            "Duration (ms)": 250.0,
+            "Error Type": "HTTPStatusError",
+        },
+    ]
+    record_loadtest_requests(run_id, rows, path=db_path)
+    finish_run(run_id, "done", path=db_path)
+
+    con = sqlite3.connect(db_path)
+    stored = con.execute(
+        "SELECT seq, duration_ms, status, case_id, endpoint, error_type"
+        " FROM loadtest_requests WHERE run_id = ? ORDER BY seq",
+        (run_id,),
+    ).fetchall()
+    run_status = con.execute(
+        "SELECT status FROM runs WHERE run_id = ?", (run_id,)
+    ).fetchone()[0]
+    con.close()
+
+    assert stored == [
+        (0, 1050.5, "200", "C07",
+         "http://127.0.0.1:8000/chat/quick", None),
+        (1, 250.0, "500", "C11",
+         "http://127.0.0.1:8000/chat/quick", "HTTPStatusError"),
+    ]
+    assert run_status == "done"
