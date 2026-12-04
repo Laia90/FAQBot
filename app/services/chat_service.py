@@ -59,6 +59,26 @@ class ChatService:
             question,
         )
 
+        # Hart-Reject des ContextGate (kein plausibler Kandidat): direkter
+        # Fallback ohne LLM-Call — genau der Fall, in dem LLMs ungern selbst
+        # kapitulieren. Die Honesty-Anweisung im System-Prompt greift darunter
+        # für den Fall, dass der Kontext unzureichend ist.
+        if not rag_context.documents:
+            fallback = self.rag_service.standard_fallback
+
+            conversation.messages.append(
+                ChatMessage(
+                    role=Role.ASSISTANT,
+                    content=fallback,
+                )
+            )
+
+            await self.repository.save(
+                conversation,
+            )
+
+            return fallback
+
         messages = await self.prompt_pipeline.build(
             conversation,
             rag_context=rag_context,
@@ -107,6 +127,26 @@ class ChatService:
         rag_context = await self.rag_service.retrieve(
             question,
         )
+
+        # Hart-Reject des ContextGate: Fallback als einzelner Chunk, kein
+        # LLM-Call (siehe ask).
+        if not rag_context.documents:
+            fallback = self.rag_service.standard_fallback
+
+            yield fallback
+
+            conversation.messages.append(
+                ChatMessage(
+                    role=Role.ASSISTANT,
+                    content=fallback,
+                )
+            )
+
+            await self.repository.save(
+                conversation,
+            )
+
+            return
 
         messages = await self.prompt_pipeline.build(
             conversation,

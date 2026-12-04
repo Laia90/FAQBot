@@ -124,6 +124,15 @@ class Settings(BaseSettings):
     RAG_TOP_K: int = 5
     RAG_MIN_SCORE: float = 0.3
     RAG_MIN_SCORE_GAP: float = 0.1
+    # Eigener Schwellwert-Satz des generativen Pfads (/chat, /chat/stream):
+    # ContextGate mit anderer Semantik als das Quick-Pfad-Gate — min_score
+    # ist Hart-Reject-Floor (kein plausibler Kandidat → Fallback ohne
+    # LLM-Call), min_gap ist Relevanz-Fenster/Trimm (Ambiguität bleibt im
+    # Kontext, das LLM beurteilt Relevanz selbst). None = fällt auf den
+    # Quick-Pfad-Schwellwert zurück. Noch NICHT getunt — Tuning erst mit
+    # einer Evaluierung des generativen Pfads (docs/evaluation.md, Scope-Notiz).
+    RAG_CHAT_MIN_SCORE: float | None = None
+    RAG_CHAT_MIN_GAP: float | None = None
     # Eigener Schwellwert des FAQ-Health-Checks (Top-1/Top-2-Margin), bewusst
     # entkoppelt vom getunten Produktiv-Gate (RAG_MIN_SCORE_GAP).
     HEALTH_CHECK_MIN_MARGIN: float = 0.1

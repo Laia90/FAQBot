@@ -32,6 +32,9 @@ def create_service(monkeypatch, documents: list) -> RagService:
         {
             "RAG_TOP_K": 3,
             "RAG_MIN_SCORE": 0.7,
+            "RAG_MIN_SCORE_GAP": 0.1,
+            "RAG_CHAT_MIN_SCORE": None,
+            "RAG_CHAT_MIN_GAP": None,
             "CONTENT_CONFIG_FILE": str(CONTENT_CONFIG_PATH),
         },
     )
@@ -74,7 +77,7 @@ def result(
 
 
 @pytest.mark.asyncio
-async def test_retrieve_filters_irrelevant_documents(monkeypatch) -> None:
+async def test_retrieve_trims_beyond_relevance_window(monkeypatch) -> None:
     service = create_service(
         monkeypatch,
         [
@@ -86,8 +89,42 @@ async def test_retrieve_filters_irrelevant_documents(monkeypatch) -> None:
 
     context = await service.retrieve("Frage")
 
+    # ContextGate-Semantik: Fenster = Top 0.9 - 0.1 → nur 0.9 bleibt;
+    # 0.6 landet nicht über den Floor-Rückweg im Kontext.
+    assert [document.score for document in context.documents] == [0.9]
+    assert context.context_decision is not None
+    assert context.context_decision.accepted is True
+
+
+@pytest.mark.asyncio
+async def test_retrieve_keeps_ambiguous_candidates(monkeypatch) -> None:
+    service = create_service(
+        monkeypatch,
+        [result(0.9), result(0.85)],
+    )
+
+    context = await service.retrieve("Frage")
+
+    # Kernunterschied zum Quick-Pfad: Ambiguität wird nicht abgelehnt.
     assert len(context.documents) == 2
-    assert all(document.score >= 0.7 for document in context.documents)
+    assert context.context_decision.accepted is True
+
+
+@pytest.mark.asyncio
+async def test_retrieve_returns_empty_context_below_floor(monkeypatch) -> None:
+    service = create_service(
+        monkeypatch,
+        [result(0.5)],
+    )
+
+    context = await service.retrieve("Frage")
+
+    # Hart-Reject: kein plausibler Kandidat → leerer Kontext, ChatService
+    # antwortet direkt mit dem Fallback.
+    assert context.documents == []
+    assert context.context_decision is not None
+    assert context.context_decision.accepted is False
+    assert context.context_decision.reason == "score_below_floor"
 
 
 @pytest.mark.asyncio

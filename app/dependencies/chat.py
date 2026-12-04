@@ -34,8 +34,8 @@ from app.vectorstores.chroma import (
     ChromaVectorStore,
 )
 
-from app.quality.answerability.answerability_gate import (
-    AnswerabilityGate,
+from app.quality.answerability.context_gate import (
+    ContextGate,
     )
 
 from app.quality.ranking.reranker import (
@@ -55,15 +55,31 @@ prompt_pipeline = PromptPipeline([
     ConversationStep(),
 ])
 vector_store = ChromaVectorStore()
-# Der Chat-Pfad ruft keine Decision-Model-Prompts auf.
-features, dm_feature = build_rerank_features(include_decision_model=False)
+# Feature-Set identisch zum Quick-Pfad: Im Live-Betrieb gehen ohnehin nur
+# die aktiven Prompts (Gewicht != 0) in den DM-Call (siehe Reranker.rerank).
+features, dm_feature = build_rerank_features()
 reranker = Reranker(features, dm_feature=dm_feature)
-answerability_gate = AnswerabilityGate(settings.RAG_MIN_SCORE, settings.RAG_MIN_SCORE_GAP)
+# ContextGate des generativen Pfads — eigene Schwellwerte (RAG_CHAT_*),
+# andere Semantik als das Quick-Pfad-Gate (Hart-Reject-Floor +
+# Relevanz-Fenster statt Ambiguitäts-Ablehnung).
+context_gate = ContextGate(
+    min_score=(
+        settings.RAG_CHAT_MIN_SCORE
+        if settings.RAG_CHAT_MIN_SCORE is not None
+        else settings.RAG_MIN_SCORE
+    ),
+    min_score_gap=(
+        settings.RAG_CHAT_MIN_GAP
+        if settings.RAG_CHAT_MIN_GAP is not None
+        else settings.RAG_MIN_SCORE_GAP
+    ),
+)
 rag_service = RagService(
     embedding_provider=embedding_provider,
     vector_store=vector_store,
     reranker=reranker,
     answerability_gate=None,
+    context_gate=context_gate,
 )
 
 

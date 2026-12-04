@@ -8,6 +8,7 @@ from app.embeddings.base import EmbeddingProvider
 from app.vectorstores.base import VectorStore
 from app.vectorstores.models import SearchResult
 from app.quality.answerability.answerability_gate import AnswerabilityGate
+from app.quality.answerability.context_gate import ContextGate, ContextDecision
 from app.quality.ranking.reranker import Reranker
 from app.quality.models import RetrievalResult
 from app.models.quick_answer import QuickAnswer
@@ -20,6 +21,9 @@ class RagContext(BaseModel):
     """Retrieved documents prepared as context for the language model."""
 
     documents: list[SearchResult]
+    # Entscheidung des ContextGate des generativen Pfads (None = Gate nicht
+    # gelaufen, z. B. in Tests). ``documents`` ist bei Hart-Reject leer.
+    context_decision: ContextDecision | None = None
 
     @property
     def text(self) -> str:
@@ -57,6 +61,7 @@ class RagService:
         vector_store: VectorStore,
         reranker: Reranker,
         answerability_gate: AnswerabilityGate | None,
+        context_gate: ContextGate | None = None,
     ):
         settings = get_settings()
 
@@ -70,6 +75,23 @@ class RagService:
 
         self.top_k = settings.RAG_TOP_K
         self.min_score = settings.RAG_MIN_SCORE
+
+        # ContextGate des generativen Pfads — eigener Schwellwert-Satz
+        # (RAG_CHAT_*), fällt ohne Konfiguration auf die Quick-Pfad-Werte
+        # zurück. Nur retrieve() nutzt ihn; quick_retrieve bleibt beim
+        # getunten AnswerabilityGate.
+        self.context_gate = context_gate or ContextGate(
+            min_score=(
+                settings.RAG_CHAT_MIN_SCORE
+                if settings.RAG_CHAT_MIN_SCORE is not None
+                else self.min_score
+            ),
+            min_score_gap=(
+                settings.RAG_CHAT_MIN_GAP
+                if settings.RAG_CHAT_MIN_GAP is not None
+                else settings.RAG_MIN_SCORE_GAP
+            ),
+        )
 
         # Qwen3-Embedding: optionale Task-Instruktion nur auf der Query-Seite
         # (asymmetrisches Retrieval); ohne Wert = aus. Auflösung über die
@@ -150,37 +172,59 @@ class RagService:
         self,
         question: str,
     ) -> RagContext:
-        """Return top-K candidates meeting the configured relevance threshold."""
+        """Return the reranked context for the generative path.
+
+        Reranker + Kontext-Gate wie im Quick-Pfad — mit dem Feature-Set
+        des injizierten Rerankers (dependencies/chat.py baut ihn identisch
+        zum Quick-Pfad) und der ContextGate-Semantik: Hart-Reject nur unter
+        dem Floor (leerer Kontext → ChatService antwortet direkt mit dem
+        Fallback), Ambiguität bleibt über das Relevanz-Fenster im Kontext.
+        """
         logger.info(
             "Retrieving RAG context for question: %s",
             question,
         )
 
-        documents, _query_embedding = await self._retrieve_candidates(
+        documents, query_embedding = await self._retrieve_candidates(
             question,
             limit=self.top_k,
         )
 
         logger.info(
-            "Retrieved %d document(s) before filtering.",
+            "Retrieved %d document(s) before reranking.",
             len(documents),
         )
 
-        relevant_documents = [
-            document
-            for document in documents
-            if document.score >= self.min_score
-        ]
-
-        logger.info(
-            "Retained %d document(s) with score >= %.2f.",
-            len(relevant_documents),
-            self.min_score,
+        reranked, _feature_scores = await self.reranker.rerank(
+            documents,
+            question,
+            query_embedding=query_embedding,
         )
+
+        decision = self.context_gate.evaluate_context(reranked)
+
+        if not decision.accepted:
+            logger.info(
+                "Generative context rejected (reason: %s, confidence: %.3f).",
+                decision.reason,
+                decision.confidence,
+            )
+        else:
+            logger.info(
+                "Retained %d document(s) within the relevance window (%.3f below top).",
+                len(decision.documents),
+                self.context_gate.min_score_gap,
+            )
 
         return RagContext(
-            documents=relevant_documents,
+            documents=list(decision.documents),
+            context_decision=decision,
         )
+
+    @property
+    def standard_fallback(self) -> str:
+        """The configured fallback answer for rejected or empty contexts."""
+        return self.content_config.standard_fallback
 
     async def _retrieve_candidates(
             self,

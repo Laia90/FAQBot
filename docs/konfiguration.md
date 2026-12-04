@@ -64,6 +64,15 @@ Die tatsächlichen Laufzeitwerte können durch `.env` oder Prozess-Umgebungsvari
 
 Neue Collections werden mit `hnsw:space: cosine` angelegt (`app/vectorstores/chroma.py`, `temp_chroma.py`); der gelieferte Score ist damit `1 − distance` = Kosinus-Ähnlichkeit in `[-1, 1]`. Der Space wird beim Anlegen festgelegt und kann nicht nachträglich geändert werden — bestehende L2-Collections müssen über `python -m evaluation.rebuild_collection` neu erzeugt werden. `RAG_MIN_SCORE`/`RAG_MIN_SCORE_GAP` und alle abgeleiteten Gate-Thresholds gelten nur für die jeweilige Score-Skala: Nach einem Collection-Wechsel (L2 ↔ Cosine) bzw. Modellwechsel immer neu tunen (`docs/eval-runs.md`).
 
+### Gate des generativen Pfads (`RAG_CHAT_*`)
+
+`RAG_CHAT_MIN_SCORE` / `RAG_CHAT_MIN_GAP` steuern das **ContextGate** des generativen Pfads (`/chat`, `/chat/stream`) — mit bewusst anderer Semantik als das getunte Quick-Pfad-Gate (`RAG_MIN_SCORE`/`RAG_MIN_SCORE_GAP`, `app/quality/answerability/answerability_gate.py`):
+
+- `RAG_CHAT_MIN_SCORE` ist ein **Hart-Reject-Floor** (`app/quality/answerability/context_gate.py`): Nur wenn *kein* Kandidat plausibel ist (Top-Score unter dem Floor), wird der Kontext verworfen. Der ChatService antwortet dann direkt mit dem Standard-Fallback (`content_config.yaml` → `standard_fallback`) — ohne LLM-Call.
+- `RAG_CHAT_MIN_GAP` ist ein **Relevanz-Fenster/Trimm**, keine Ambiguitäts-Ablehnung: Kandidaten, die weiter als das Fenster unter dem Top liegen, fliegen aus dem Prompt. Ambige Kandidaten nahe am Top bleiben bewusst im Kontext — das LLM beurteilt die Relevanz selbst (gestützt durch die Honesty-Anweisung im System-Prompt).
+
+Leer/nicht gesetzt = Rückfall auf `RAG_MIN_SCORE` / `RAG_MIN_SCORE_GAP`. Die Werte sind **noch nicht getunt** — Tuning erst mit einer Evaluierung des generativen Pfads (Kontext-Hit-Rate, Antwortkorrektheit, No-Answer-Ehrlichkeit; Scope-Notiz in `docs/evaluation.md`). Der Reranker läuft im generativen Pfad mit demselben Feature-Set wie im Quick-Pfad (`app/dependencies/chat.py`); im Live-Betrieb gehen nur die aktiven Prompts (Gewicht ≠ 0) in den DM-Call.
+
 ### Decision-Model-Gewichte
 
 `DECISION_MODEL_WEIGHTS` wird als JSON-Zahlenliste geschrieben. Anzahl und Reihenfolge müssen mit den Einträgen in `decision_model_prompts` übereinstimmen. Das erste Gewicht gehört zum ersten YAML-Eintrag, das zweite zum nächsten usw.

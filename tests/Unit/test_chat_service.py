@@ -7,6 +7,7 @@ from app.models.message import ChatMessage
 from app.models.role import Role
 from app.services.chat_service import ChatService
 from app.services.rag_service import RagContext
+from app.vectorstores.models import SearchResult
 
 
 class FakeProvider:
@@ -42,18 +43,36 @@ class FakePromptPipeline:
 
 
 class FakeRagService:
+    standard_fallback = "Keine relevanten Informationen gefunden."
+
+    def __init__(self, documents: list[SearchResult] | None = None) -> None:
+        self.documents = (
+            documents
+            if documents is not None
+            else [
+                SearchResult(
+                    id="document-1",
+                    content="Dokumentinhalt",
+                    score=0.9,
+                    metadata={},
+                )
+            ]
+        )
+
     async def retrieve(self, question: str) -> RagContext:
-        return RagContext(documents=[])
+        return RagContext(documents=self.documents)
 
 
-def create_service() -> tuple[ChatService, FakeRepository]:
+def create_service(
+    rag_service: FakeRagService | None = None,
+) -> tuple[ChatService, FakeRepository]:
     repository = FakeRepository()
 
     service = ChatService(
         provider=FakeProvider(),
         repository=repository,
         prompt_pipeline=FakePromptPipeline(),
-        rag_service=FakeRagService(),
+        rag_service=rag_service or FakeRagService(),
     )
 
     return service, repository
@@ -94,4 +113,48 @@ async def test_stream_answer_yields_and_saves_complete_answer() -> None:
     assert conversation.messages[-1] == ChatMessage(
         role=Role.ASSISTANT,
         content="Teil eins",
+    )
+
+
+@pytest.mark.asyncio
+async def test_ask_returns_fallback_without_llm_on_empty_context() -> None:
+    rag_service = FakeRagService(documents=[])
+    service, repository = create_service(rag_service)
+
+    answer = await service.ask("conversation-1", "Hallo")
+
+    # Hart-Reject: direkter Fallback, kein LLM-Call, Fallback persistiert.
+    assert answer == rag_service.standard_fallback
+
+    conversation = repository.conversations["conversation-1"]
+
+    assert conversation.messages == [
+        ChatMessage(role=Role.USER, content="Hallo"),
+        ChatMessage(
+            role=Role.ASSISTANT,
+            content=rag_service.standard_fallback,
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_stream_answer_yields_fallback_on_empty_context() -> None:
+    rag_service = FakeRagService(documents=[])
+    service, repository = create_service(rag_service)
+
+    tokens = [
+        token
+        async for token in service.stream_answer(
+            "conversation-1",
+            "Hallo",
+        )
+    ]
+
+    assert tokens == [rag_service.standard_fallback]
+
+    conversation = repository.conversations["conversation-1"]
+
+    assert conversation.messages[-1] == ChatMessage(
+        role=Role.ASSISTANT,
+        content=rag_service.standard_fallback,
     )
