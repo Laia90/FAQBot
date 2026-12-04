@@ -6,11 +6,31 @@ leben in `docs/eval-runs.md`, zu Konfiguration in `docs/konfiguration.md`.
 §4 listet die rein externen Abschluss-Schritte nach Go (je Schritt: welcher
 Live-Test danach läuft), §5 die Punkte, die an Entscheidungen (u. a.
 Datenschutz) hängen. Hosting-Entscheidung (04.12.): **lokal — kein
-Cloud-Hosting**; offen ist noch bare metal vs. Container (§3.2/§4).
+Cloud-Hosting**; die Hosting-Form (bare metal vs. Container) wird mit IT
+als Teil von §4 Schritt 1 geklärt.
 
 ---
 
 ## 1. Kurzfristig (laufende Session)
+
+- [ ] **R4.1 — Latenzmatrix** läuft (04.12., sequenziell im Hintergrund):
+      Arme BASELINE (neues Profil `evaluation/profiles/BASELINE.env`, alle
+      Feature-Gewichte 0), R3.1, R7.0, R7.1, DM-aktiv (`.env`-Stand, ohne
+      Profil). Version bewusst **0.3.0** (Quick-Pfad unverändert → Join mit
+      den 0.3.0-Quality-Runs; code_digest-Warnung bei gleicher Version ist
+      dokumentiert akzeptiert). Der Looper schreibt die Profiler-CSVs mit
+      Run-ID im Dateinamen (`load-test-quick-<run_id>.csv`) — kollisionsfrei,
+      kein Umbenennen nötig. Messzeilen landen zusätzlich je `run_id` in der
+      Run-DB (mit Schema-4-Fix, siehe Archiv 04.12.) — die Arme vor dem Fix
+      (BASELINE, R3.1, R7.0 — Looper-Prozesse mit altem Code) sind nur
+      CSV-basiert, ab R7.1 auch in der DB.
+      Die `--mode latency`-KPI-Artefakte je Arm paaren die neuesten
+      Quality-/Loadtest-CSVs ohne inhaltlichen Bezug — nur die Run-DB- und
+      CSV-Auswertung zählt. Vorläufiges Signal: Instruktions-Features sind
+      der Latenz-Hebel (R7.0 ~9 s vs. ~1 s Baseline — 4 Extra-Embedding-Calls
+      je Request); Details mit der Auswertung in [Eval-Runs](eval-runs.md).
+      Generativ-Pfad (`/chat`, `/chat/stream`) bewusst NICHT in dieser
+      Matrix — dafür erst mit Bump auf 0.3.1 messen.
 
 - [ ] **Quelle v3 + Golden v2: manuelle Durchsicht** —
       `data/DB-Input/Tabelle_Chatbotfragen_v3.csv` (63 Einträge:
@@ -22,17 +42,6 @@ Cloud-Hosting**; offen ist noch bare metal vs. Container (§3.2/§4).
       46/6/42) sind Grundlage des R9-Laufs (Ergebnis: siehe
       [Eval-Runs](eval-runs.md), R9). Zeigt die Durchsicht Abweichungen →
       Folge-Lauf auf korrigierter Basis.
-- [ ] **request_looper / Load-Profiler** — Latenzbilanz der aktuellen
-      Quick-Config messen (DM entwertet, Produktivpfad ist R7.0/R7.1:
-      Instruktion × Zentroiden). Die Loadtest-Matrix auf der finalen
-      Sieger-Config ist als **R4.1** in [Eval-Runs](eval-runs.md) geplant;
-      die Latenz-Signatur/KPI-Assoziation (Commit `aac99ed`) stellt sicher,
-      dass Loadtests nur bei latenzrelevanter Änderung nötig sind.
-- [ ] **Codebase-Review** — DRY/YAGNI/Namenskonventionen, „test behaviour
-      not implementation". (Der frühere Kandidat `app/dependencies/chat.py`
-      mit totem AnswerabilityGate ist mit dem Kontext-Gate-Einbau im
-      Archiv vom 04.12. erledigt.) Die Frage Intent-Regex vs. Centroid-Facetten ist
-      als Entscheidung in §5 gelistet.
 
 ## 2. Offene Auswertungen
 
@@ -41,11 +50,13 @@ Cloud-Hosting**; offen ist noch bare metal vs. Container (§3.2/§4).
       DM entwertet). Achtung: R9 auf neuem Golden-Set (162 Cases) — nur als
       Richtwert gegen die alten Läufe nennen.
 
-## 2a. Pipeline-Verbesserungen — für später diskutiert (noch nicht geplant)
+## 3. Roadmap
+
+### 3.0 Pipeline-Verbesserungen + Codebase (nach Sieger-Setup)
 
 Ideen aus der Diskussion, bewusst zurückgestellt, bis die Run-Reihe
-abgeschlossen und ein Sieger-Setup festgezurrt ist. Jede Änderung
-an Retrieval/Reranking ist ein eigener Eval-Strang mit Cache-Hard-Signal.
+abgeschlossen und ein Sieger-Setup festgezurrt ist. Jede Änderung an
+Retrieval/Reranking ist ein eigener Eval-Strang mit Cache-Hard-Signal.
 
 - [ ] **BM25 / hybrides Retrieval** — sparse Ergänzung (oder Fusion, z. B.
       RRF) zum dichten Chroma-Retrieval; Ziel: die Rest-FN der
@@ -56,20 +67,28 @@ an Retrieval/Reranking ist ein eigener Eval-Strang mit Cache-Hard-Signal.
       das BM25-Signal ist vor allem als *Reranker-Feature* wirksam —
       Rettungsbilanz 2/11 gerettete Chroma-Fehl-Tops, und Score-Verteilungen
       von Paraphrasen (annehmen) und Fallen (ablehnen) überlappen
-      (0.61–1.08 vs. 0.49–0.88), sodass der Gate-Konzept keine Trenn-Schwelle
+      (0.61–1.08 vs. 0.49–0.88), sodass für das Gate keine Trenn-Schwelle
       existiert. Details: [Eval-Runs](eval-runs.md), R9-Karte.
 - [ ] **KB-Feinarbeit: 42/21/30-Cluster** — Keyword-Schärfung im
       Anträge/Formulare/Vorlagen-Cluster; R9-Rettungsbilanz: 4 der 9 nicht
       geretteten Fälle betreffen genau diesen Cluster (21/30 verdrängen 42).
       Kleinster Einzelaufwand mit größtem Case-Hebel; danach ggf. Folge-Lauf.
-- [ ] Weitere Kandidaten ( Ranking-Reihenfolge noch offen ):
+      (Nicht die Production-KB — Golden-Set-Fragen sind thematisch getrennt;
+      höchstens Keyword-Schärfung als Feinarbeit.)
+- [ ] **Quick-Pfad-Historie als Query-Expansion** — letzte User-Frage vor
+      dem Embedding anhängen (kein LLM-Call); Quick-Pfad ist bewusst
+      historielos (`QuickChatService` hat kein Repository). Eigener
+      Eval-Strang mit Cache-Hard-Signal, lohnt erst bei beobachteten
+      Folgefragen (Text heute unter §5, Konversationshistorie).
+- [ ] Weitere Kandidaten (Ranking-Reihenfolge noch offen):
       Query-Rewriting/HyDE vor dem Retrieval, Cross-Encoder als
       Reranker-Ersatz (Latenz prüfen), Mehrdeutigkeits-Retrieval
       (Top-K-Diversität statt reiner Score-Sortierung).
-
----
-
-## 3. Roadmap
+- [ ] **Codebase-Review** — DRY/YAGNI/Namenskonventionen, „test behaviour
+      not implementation". (Der frühere Kandidat `app/dependencies/chat.py`
+      mit totem AnswerabilityGate ist mit dem Kontext-Gate-Einbau im
+      Archiv vom 04.12. erledigt.) Die Frage Intent-Regex vs. Centroid-Facetten ist
+      als Entscheidung in §5 gelistet.
 
 ### 3.1 Golden-Dataset automatisch erzeugen
 
@@ -97,22 +116,17 @@ Plan: `docs/teams-anbindung-plan.md`. Stand (04.12.): **Phasen A–C lokal
 abgeschlossen** (Protokollschicht + Playground-Verifikation, Adaptive Cards,
 async/Loading-Card/Token-Auth-Skelett — Details im Archiv). Der Produktivgang
 ist Schritt 3 in §4; die Testrecherche (m365agentsplayground statt Emulator/
-Agents Toolkit) ist abgeschlossen. Offen lokal:
-
-- [ ] **Bare metal vs. Container** — Hosting ist entschieden: lokal, kein
-      Cloud-Hosting (04.12.). Offen ist nur die Form (Firmenserver direkt
-      vs. Container); betrifft Betrieb/Backup und den Update-Weg (§3.4) —
-      mit IT klären, Fließtext in `docs/teams-anbindung-plan.md`, Phase D.1.
+Agents Toolkit) ist abgeschlossen. Die Hosting-Form (bare metal vs.
+Container) wird als Teil von §4 Schritt 1 mit IT geklärt.
 
 ### 3.3 Sicherheit
 
 Lokal abgeschlossen (Archiv für Details): rollenbasierte Auth mit
 `AUTH_BACKEND` off/mock/oidc, Query-Vorfilter + 3-stufiges Query-Logging +
 Rate-Limiting (Commit `65af95c`), Reverse-Proxy-/HTTPS-Plumbing (Commit
-`70ada9e`), Secrets-Review verifiziert sauber. Offen:
-
-- Produktivgang → §4 (Schritte 1–3, 5)
-- Produktiver `QUERY_LOGGING`-Modus → §5 (Datenschutz-Entscheidung)
+`70ada9e`), Secrets-Review verifiziert sauber. Offen ist nur noch der
+Produktivgang → §4 (Schritte 1–3, 5) und der produktive
+`QUERY_LOGGING`-Modus → §5 (Datenschutz-Entscheidung).
 
 ### 3.4 Demo-Deployment — Upgrade auf „Update statt Ersetzen"
 
@@ -186,7 +200,7 @@ dazugehörige Live-Test gegen die laufende Produktiv-Umgebung.
 
 Nicht blockiert durch Technik, sondern durch Entscheidungen — teils
 Datenschutz, teils Architektur/Produkt. Erst nach Entscheidung Umsetzung
-planen (wo nötig als eigener Eval-Strang, siehe §2a).
+planen (wo nötig als eigener Eval-Strang, siehe §3.0).
 
 - [ ] **Produktiver `QUERY_LOGGING`-Modus** — Datenschutz-Entscheidung:
       `off` (Datenschutz-Default, nichts wird gespeichert) | `suspicious`
@@ -209,10 +223,9 @@ planen (wo nötig als eigener Eval-Strang, siehe §2a).
       - Mechanisch klein: Konversations-ID ist vorhanden, begrenztes
         `dict[conversation_id -> turns]` + `NUMBER_OF_TURNS` aus der Konfig
       - Quick-Pfad bleibt bewusst historielos (`QuickChatService` hat gar
-        kein Repository): wäre Historie dort je gewünscht, käme nur
-        Query-Erweiterung infrage (letzte User-Frage vor dem Embedding
-        anhängen — kein LLM-Call); das wäre ein eigener Eval-Strang mit
-        Cache-Hard-Signal und lohnt erst bei beobachteten Folgefragen
+        kein Repository); eine Historie als Query-Expansion dort ist als
+        Roadmap-Punkt unter §3.0 gelistet (eigener Eval-Strang mit
+        Cache-Hard-Signal, lohnt erst bei beobachteten Folgefragen)
       - Re-Check gespeicherter Historien-Nachrichten beim Lesen ist NICHT
         nötig (Invarianten: Inhalte sind either vorm Schreiben durch den
         Query-Vorfilter gegangen oder app-generiert); Re-Check nur, wenn
@@ -238,15 +251,33 @@ planen (wo nötig als eigener Eval-Strang, siehe §2a).
       Sieger-Setup steht und die Latenz-/Wartungsfrage neu aufgeht
       (Details: §1, Codebase-Review).
 - [ ] **Pipeline-Verbesserungen nach Sieger-Setup** — BM25/hybrides
-      Retrieval, Query-Rewriting/HyDE, Cross-Encoder, Mehrdeutigkeits-
-      Retrieval: jeder Punkt ein eigener Eval-Strang mit Cache-Hard-Signal,
-      Reihenfolge noch offen (§2a).
+      Retrieval, KB-Feinarbeit 42/21/30, Quick-Pfad-Query-Expansion,
+      Query-Rewriting/HyDE, Cross-Encoder, Mehrdeutigkeits-Retrieval:
+      gelistet unter §3.0 (jeweils eigener Eval-Strang mit
+      Cache-Hard-Signal, Reihenfolge noch offen).
 
 ---
 
 ## Archiv / erledigt
 
 ### 04.12.2026
+
+- [x] **Run-DB Schema 4 + Looper-Readback-Fix**: `loadtest_requests` um
+      `case_id`, `endpoint`, `error_type` erweitert (Schema-Bump 3 → 4,
+      idempotente ALTER-Migration; Design-Notiz §18 in
+      [Eval-Run-DB-Design](eval-run-db-design.md)) — Basis für
+      per-Case-Latenzanalysen aus der DB. Begleit-Fix:
+      `request_looper.main()` las die Profiler-CSV unter dem fixen Namen
+      (`load-test-quick.csv`) zurück, während der Looper seit 12.11. mit
+      Run-ID im Dateinamen schreibt → seitdem landeten keine
+      Loadtest-Zeilen in der DB und Runs blieben auf `status='running'`.
+      Jetzt wird der tatsächliche Dateiname (`stem-<run_id>.csv`, je
+      Thread-Stufe eine eigene Datei) nachgelesen; zusätzlich trägt der
+      Loadtest-Run `runs.description` (Arm-Beschreibung aus
+      `--note`/`EVAL_DESCRIPTION`). Tests: `test_run_db.py` 21 grün
+      (inkl. neuer Schema-4-Test). Die Latenzmatrix-Arme vor dem Fix
+      (BASELINE, R3.1) sind CSV-basiert — kein Re-Run nötig, die CSVs
+      enthalten alles.
 
 - [x] **Reranker + ContextGate im generativen Pfad implementiert** (Plan
       s. R9-Karten-Umfeld; umgesetzt am 04.12.):
@@ -285,7 +316,7 @@ planen (wo nötig als eigener Eval-Strang, siehe §2a).
       Auswertung mit Rettungsbilanz (2/11 gerettet), Cluster-Diagnose
       (4/9 = 42/21/30), Score-Überlappungs-These und Frontier in der
       R9-Karte in [Eval-Runs](eval-runs.md). Konsequenzen verankert:
-      BM25-Strang (§2a), 42er-Cluster-Keywords (§2a), Operating-Point-
+      BM25-Strang (§3.0), 42er-Cluster-Keywords (§3.0), Operating-Point-
       Entscheidung (§5).
 - [x] **Fehlerkategorien-Benennung geschärft** (Dashboard + KPI-Print):
       „Retrieval" = Chroma-Top-1 falsch & nicht gerettet, „Reranker" =
