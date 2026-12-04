@@ -32,16 +32,10 @@ als Teil von §4 Schritt 1 geklärt.
       Generativ-Pfad (`/chat`, `/chat/stream`) bewusst NICHT in dieser
       Matrix — dafür erst mit Bump auf 0.3.1 messen.
 
-- [ ] **Quelle v3 + Golden v2: manuelle Durchsicht** —
-      `data/DB-Input/Tabelle_Chatbotfragen_v3.csv` (63 Einträge:
-      A-Cluster-Merges 21+24a+43+47a / 23+47b, Split 24b „Wer muss das
-      Urlaubsformular unterschreiben?", Split 53a/53b, 13 ohne `pause`-KW,
-      30 geschärft, Keyword-Fixes 38/5/8/14/26/29/55/46, timetracking aus 21
-      entfernt) und `eval/data/golden_dataset_v2.csv` (158 Cases, Remaps
-      43→21/24→42/53a+b, neue Coverage-Cases + 24 + 66, drei mehrdeutig-Cases
-      46/6/42) sind Grundlage des R9-Laufs (Ergebnis: siehe
-      [Eval-Runs](eval-runs.md), R9). Zeigt die Durchsicht Abweichungen →
-      Folge-Lauf auf korrigierter Basis.
+- [ ] **Feature-Konzept Intent-Regex vs. Centroid-Facetten** — ob/von wann
+      ein Konzept das andere ersetzt; nur relevant, wenn R7.1 als
+      Sieger-Setup steht und die Latenz-/Wartungsfrage neu aufgeht
+      (Details: [Eval-Runs](eval-runs.md), R7.1-Karte).
 
 ## 2. Offene Auswertungen
 
@@ -52,7 +46,7 @@ als Teil von §4 Schritt 1 geklärt.
 
 ## 3. Roadmap
 
-### 3.0 Pipeline-Verbesserungen + Codebase (nach Sieger-Setup)
+### 3.0 Pipeline-Verbesserungen (nach Sieger-Setup)
 
 Ideen aus der Diskussion, bewusst zurückgestellt, bis die Run-Reihe
 abgeschlossen und ein Sieger-Setup festgezurrt ist. Jede Änderung an
@@ -84,13 +78,16 @@ Retrieval/Reranking ist ein eigener Eval-Strang mit Cache-Hard-Signal.
       Query-Rewriting/HyDE vor dem Retrieval, Cross-Encoder als
       Reranker-Ersatz (Latenz prüfen), Mehrdeutigkeits-Retrieval
       (Top-K-Diversität statt reiner Score-Sortierung).
+
+### 3.1 Codebase-Review
+
 - [ ] **Codebase-Review** — DRY/YAGNI/Namenskonventionen, „test behaviour
       not implementation". (Der frühere Kandidat `app/dependencies/chat.py`
       mit totem AnswerabilityGate ist mit dem Kontext-Gate-Einbau im
-      Archiv vom 04.12. erledigt.) Die Frage Intent-Regex vs. Centroid-Facetten ist
-      als Entscheidung in §5 gelistet.
+      Archiv vom 04.12. erledigt.) Die Frage Intent-Regex vs. Centroid-Facetten
+      ist als Punkt in §1 gelistet.
 
-### 3.1 Golden-Dataset automatisch erzeugen
+### 3.2 Golden-Dataset automatisch erzeugen
 
 - [ ] Flag in der `.env`/`tuning_config.yaml`: golden dataset bei jedem
       DB-Update neu generieren (default aus, weil manuelle Kontrolle)
@@ -110,25 +107,7 @@ Retrieval/Reranking ist ein eigener Eval-Strang mit Cache-Hard-Signal.
       Golden-Set-Wechsel ist `--refresh-cache` Pflicht (steht so im
       Tuning-README, aber an der Stelle nochmal hervorheben)
 
-### 3.2 Teams-Anbindung
-
-Plan: `docs/teams-anbindung-plan.md`. Stand (04.12.): **Phasen A–C lokal
-abgeschlossen** (Protokollschicht + Playground-Verifikation, Adaptive Cards,
-async/Loading-Card/Token-Auth-Skelett — Details im Archiv). Der Produktivgang
-ist Schritt 3 in §4; die Testrecherche (m365agentsplayground statt Emulator/
-Agents Toolkit) ist abgeschlossen. Die Hosting-Form (bare metal vs.
-Container) wird als Teil von §4 Schritt 1 mit IT geklärt.
-
-### 3.3 Sicherheit
-
-Lokal abgeschlossen (Archiv für Details): rollenbasierte Auth mit
-`AUTH_BACKEND` off/mock/oidc, Query-Vorfilter + 3-stufiges Query-Logging +
-Rate-Limiting (Commit `65af95c`), Reverse-Proxy-/HTTPS-Plumbing (Commit
-`70ada9e`), Secrets-Review verifiziert sauber. Offen ist nur noch der
-Produktivgang → §4 (Schritte 1–3, 5) und der produktive
-`QUERY_LOGGING`-Modus → §5 (Datenschutz-Entscheidung).
-
-### 3.4 Demo-Deployment — Upgrade auf „Update statt Ersetzen"
+### 3.3 Demo-Deployment — Upgrade auf „Update statt Ersetzen"
 
 - [ ] **Installations-Upgrade statt Neuinstallation** — das Demo-Paket
       (`deployment/scripts/New-DemoPackage.ps1`) liefert derzeit eine
@@ -157,7 +136,8 @@ braucht Code-Änderungen — nur Setup + `.env`.** Nach jedem Schritt der
 dazugehörige Live-Test gegen die laufende Produktiv-Umgebung.
 
 - [ ] **1. Hosting + Reverse Proxy mit HTTPS** — Hosting steht fest: lokal
-      (Firmenserver, kein Cloud-Hosting; bare metal oder Container, §3.2).
+      (Firmenserver, kein Cloud-Hosting; bare metal oder Container — mit IT
+      klären, Fließtext in `docs/teams-anbindung-plan.md`, Phase D.1).
       IT: Server bereitstellen (dort auch Ollama), Reverse Proxy davor,
       App nur vom Proxy erreichbar (Bind `127.0.0.1` oder Firewall).
       `.env`: `TRUST_PROXY_HEADERS=True`, `ENFORCE_HTTPS=True`
@@ -246,15 +226,6 @@ planen (wo nötig als eigener Eval-Strang, siehe §3.0).
       (z. B. tp 127 bei 5 fp + 2 wrong). Entscheidung, wie viele Fehlant-
       werten zugunsten höherer Abdeckung akzeptabel sind — hängt am
       Einsatzkontext (Teams-Breitenwirksamkeit vs. Vertrauen in Antworten).
-- [ ] **Feature-Konzept Intent-Regex vs. Centroid-Facetten** — ob/von wann
-      ein Konzept das andere ersetzt; nur relevant, wenn R7.1 als
-      Sieger-Setup steht und die Latenz-/Wartungsfrage neu aufgeht
-      (Details: §1, Codebase-Review).
-- [ ] **Pipeline-Verbesserungen nach Sieger-Setup** — BM25/hybrides
-      Retrieval, KB-Feinarbeit 42/21/30, Quick-Pfad-Query-Expansion,
-      Query-Rewriting/HyDE, Cross-Encoder, Mehrdeutigkeits-Retrieval:
-      gelistet unter §3.0 (jeweils eigener Eval-Strang mit
-      Cache-Hard-Signal, Reihenfolge noch offen).
 
 ---
 
