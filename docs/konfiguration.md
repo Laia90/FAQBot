@@ -87,6 +87,26 @@ Bei abweichender Anzahl bricht die Abhängigkeitskonfiguration mit einem `ValueE
 - `multi_label: true`: Facette kann mehrere Labels tragen (Teil-Treffer flankiert den Score).
 - `dm_prompt`: Frage an das Decision-Model für den Kaskaden-Fallback (`CENTROID_DM_FALLBACK`), falls Zentroid-Ähnlichkeit unter `CENTROID_CONFIDENCE_FLOOR` bzw. mit Abstand unter `CENTROID_CONFIDENCE_MARGIN` unsicher ist.
 
+### Reverse Proxy / HTTPS (Phase D vorbereitet)
+
+Beide Flags stehen in der `.env` und sind default aus — der Code
+(`app/middleware/proxy.py`) ist vollständig vorbereitet, aktiviert wird
+rein über Konfiguration, sobald der Reverse Proxy steht:
+
+- `TRUST_PROXY_HEADERS=True`: übernimmt `X-Forwarded-Proto` / `X-Forwarded-For`
+  des Proxy als effektives Scheme / Client-IP. Voraussetzung: die App ist nur
+  vom Proxy erreichbar (Bind auf `127.0.0.1` oder Firewall), sonst sind die
+  Header vom Client fälschbar.
+- `ENFORCE_HTTPS=True`: leitet Plain-HTTP per 301 auf https um, sendet
+  Session-Cookies nur noch mit `Secure`-Flag und setzt einen HSTS-Header.
+
+TLS terminiert standardmäßig der Proxy → **beide Flags zusammen** aktivieren
+(ohne Proxy-Header-Wissen würde der Redirect jeden weitergeleiteten
+HTTP-Request endlos umleiten). Terminiert die App selbst TLS
+(`uvicorn --ssl-keyfile`), reicht `ENFORCE_HTTPS` allein. Live-Tests gegen
+die echte Proxy-Umgebung: `tests/Integration/test_https_live.py`
+(aktiviert mit `HTTPS_INTEGRATION=1`).
+
 ## `content_config.yaml`
 
 Die derzeit von der App verwendeten Schlüssel sind:

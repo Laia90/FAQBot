@@ -8,6 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from fastapi import Request
 from app.middleware.logging import logging_middleware
+from app.middleware.proxy import ProxySecurityMiddleware
 from app.middleware.profiling.profiler import profiler
 
 from app.api.chat import router as chat_router
@@ -84,9 +85,16 @@ if not _session_secret:
 # durch require_roles abgedeckt. Falls später Cross-Site-POSTs erlaubt werden
 # müssen oder SameSite im Ziel-Browser-Setup nicht greift: CSRF-Middleware
 # (z.B. starlette-csrf) nachziehen — Entscheidung dokumentiert statt implizit.
-app.add_middleware(SessionMiddleware, secret_key=_session_secret, same_site="lax")
+app.add_middleware(
+    SessionMiddleware, secret_key=_session_secret, same_site="lax",
+    # ENFORCE_HTTPS=true → Session-Cookie nur noch über https versenden.
+    https_only=settings.ENFORCE_HTTPS,
+)
 app.middleware("http")(logging_middleware)
 app.middleware("http")(profiler.profile)
+# Reverse-Proxy-/HTTPS-Plumbing (Phase D vorbereitet): außen, damit Scheme-
+# Rewrite/HSTS vor Logging und Pipeline greifen — siehe app/middleware/proxy.py.
+app.add_middleware(ProxySecurityMiddleware)
 register_exception_handlers(app)
 
 # Include API routers for chat, teams, and admin endpoints

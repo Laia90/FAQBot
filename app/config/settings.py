@@ -36,6 +36,16 @@ class Settings(BaseSettings):
     # für Produktion setzen).
     AUTH_SESSION_SECRET: str = ""
 
+    # Reverse Proxy / HTTPS (Phase D vorbereitet, siehe app/middleware/proxy.py).
+    # TRUST_PROXY_HEADERS=true: X-Forwarded-Proto/-For des Proxy übernehmen
+    # (App nur vom Proxy erreichbar halten, sonst sind Header fälschbar).
+    # ENFORCE_HTTPS=true: Plain-HTTP → 301 auf https, Session-Cookies Secure,
+    # HSTS-Header. TLS terminiert der Proxy (Standard) → beides zusammen
+    # aktivieren (sonst Redirect-Schleife); terminiert die App selbst TLS,
+    # reicht ENFORCE_HTTPS allein.
+    TRUST_PROXY_HEADERS: bool = False
+    ENFORCE_HTTPS: bool = False
+
     # Teams-Bot-Kanal (Bot Framework). TEAMS_BOT_AUTH: off (Entwicklung/
     # Playground — Requests werden nicht auf MSA-Token geprüft) | required
     # (Produktion: Signatur + Issuer/Audience gegen die Bot-Framework-

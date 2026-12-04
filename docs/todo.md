@@ -22,6 +22,21 @@ dorthin, statt eigene Run-Pläne zu duplizieren.
       Tuning + Quality-Eval (R9) im Hintergrund; Ergebnisse bestimmen,
       ob weitere Läufe (schärfere Thresholds, abweichende Konfig)
       auf der neuen KB lohnen.
+
+      Stand 03.12. (Abend): Vorbereitung abgeschlossen — Collection
+      `faq-bot-v3` + DB `../data/chroma-v3` per Server-Update gebaut
+      (65 Docs verifiziert), ID-Mapping-Check: 36 Golden-Cases auf die
+      aktuellen v3-Antworttexte synchronisiert, 0 Abweichungen.
+      Health-Check v6: WARNING-frei bis auf Cluster-Paare (Merge-/Split-
+      Kandidaten, siehe eval-runs). Erster R9-Start wurde abgebrochen
+      (Feierabend, Tuning bräuchte ~30–35 Min: Cache-Rebuild ~20 Min
+      bei ~8 Cases/Min, Trials ~10 Min, Quality aus Cache ~5 Min) —
+      **Neustart morgen auf GO**, komplette Zeit neu anfallen (Cache
+      baut bei den geänderten Inputs ohnehin von vorn), nicht wiederholt
+      abbrechen. Restart-Kommando (cwd `code`):
+      `./.venv/Scripts/python.exe -X utf8 -m evaluation.evaluate --mode
+      tuning --profile R9 --tag R9 --trials 5000 && … --mode quality
+      --profile R9 --tag R9`, Ollama muss laufen.
 - [x] **Health-Check v2** — erledigt (03.12.): Cosine-Raum passend zum
       Produktiv-Index (Duplikate 0.125 Distanz, Margin-Schwelle jetzt aus
       `RAG_MIN_SCORE_GAP` statt hartcodierter 0.1 aus L2-Zeiten);
@@ -239,9 +254,12 @@ als lokaler Teams-Ersatz, Umsetzung nach Go-Ahead). Kurzliste:
       - **Microsoft 365 Agents Toolkit** (ehem. Teams Toolkit) für
         Lokaldebugging und Provisionierung
       - Unit-Tests der Bot-Logik unabhängig vom Kanal (BotAdapter-Abstraktion)
-- [ ] Langlaufende Antworten: vom 5-s-Budget lösen — Loading-Nachricht via
-      Teams (aktivität "typing") + async "Antwort folgt"-Karte, späteres
-      Update der Adaptive Card wenn der Score-Rechner fertig ist
+- [x] Langlaufende Antworten: vom 5-s-Budget gelöst (03.12.) —
+      `TEAMS_ASYNC_REPLY` + `TEAMS_LOADING_CARD`: Platzhalter-Karte
+      („Antwort folgt") wird per PUT durch die Antwort-Karte ersetzt,
+      Fallback auf neue Nachricht; Fake-Kanal-E2E-Tests. Damit ist
+      **Phase C ohne Tenant abgeschlossen** — der Rest der Phase
+      (echtes proaktives Messaging gegen Azure) ist an Phase D gekoppelt.
 - [ ] Deployment-Trennung beachten: aktueller Service läuft lokal mit Ollama;
       Teams-Anbindung braucht definierten Hosting-Weg (Server in der Firma
       vs. Azure Bot Service-Tunneling) — mit IT klären
@@ -258,23 +276,38 @@ als lokaler Teams-Ersatz, Umsetzung nach Go-Ahead). Kurzliste:
       `tests/Unit/test_auth.py` und OIDC-Tests. Offen für Produktion:
       Entra-App-Registrierung bei der IT beantragen, `AUTH_SESSION_SECRET`
       setzen, Backend auf `oidc` umstellen.
-- [ ] **Prompt-Injection-Schutz** — Risikobild analysieren: Die User-Query
-      fließt in Decision-Model-Prompts ein; die DM-Ausgabe wählt aber nur ein
-      Label/eine Wahrscheinlichkeit aus einer geschlossenen Wahl, ohne
-      freie Antworten an den User. Priorität trotzdem messen und zumindest:
-      - Query-Vorfilter (Länge, Steuerzeichen, Prompt-Struktur-Signaturen)
-      - DM-Outputs nur als Label-Auswahl aus der erwarteten Liste akzeptieren
-        (passiert bereits; formalisieren/absichern)
-      - Query-Logging DREIstufig (Entscheidung 03.12.):
-        `QUERY_LOGGING=off | suspicious | on` — default off (Datenschutz);
-        suspicious = nur vom Vorfilter markierte Queries mit Reason-Codes;
-        on = alle Queries, ausdrücklich für organisierte Tester-Sessions.
-        Regelung, welcher Modus produktiv gilt, bleibt bewusst später.
+- [x] **Prompt-Injection-Schutz + Query-Logging + Rate-Limiting** — erledigt
+      (03.12., Commit `65af95c`): `app/security/query_filter.py`
+      (harte Blocks: leer/Steuerzeichen/zu lang; Soft-Flag `prompt_signature`
+      per Injection-Regexes, 400 mit Reason-Codes — die DM-Ausgabe war schon
+      vorher Label-Only), `QUERY_LOGGING=off | suspicious | on` über
+      `app/security/query_logging.py` (default off = Datenschutz; suspicious =
+      nur vorfiltermarkierte Queries mit Reason-Codes; on = alle Queries),
+      Fixed-Window-Rate-Limits pro Identity/Teams-Absender über
+      `app/security/rate_limit.py` (`RATE_LIMIT_PORTAL_PER_MIN` /
+      `RATE_LIMIT_TEAMS_PER_MIN`, 0 = aus). Verdrahtet in Portal-Chat-Routen
+      und Teams-Eingang. Tests: `tests/Unit/test_query_security.py` (17).
+      Bewusst offen: Regelung, welcher Logging-Modus produktiv gilt —
+      bleibt für den Produktivgang.
 - [ ] **Restliche Basics durchziehen** (wenn Auth steht):
-      - HTTPS-Erzwingung/Konfiguration hinter Reverse Proxy klären
-      - Secrets nicht in Repo-Dateien (`.env` review, Deployment sauber trifft)
-      - Debug-Endpoints entfernen oder absichern
-      - Rate-Limiting pro Channel
+      - HTTPS-Erzwingung/Konfiguration hinter Reverse Proxy — Code-Seite
+        vorbereitet (03.12.): `app/middleware/proxy.py` (Proxy-Header-Übernahme
+        `TRUST_PROXY_HEADERS`, Redirect + Secure-Cookie + HSTS via
+        `ENFORCE_HTTPS`), verdrahtet in `app/main.py`, Unit-Tests
+        `tests/Unit/test_https_proxy.py` (12), Live-Tests vorbereitet
+        (`tests/Integration/test_https_live.py`, `HTTPS_INTEGRATION=1`).
+        Rest: Reverse Proxy aufsetzen + beide Flags in der `.env` —
+        Details in `docs/konfiguration.md` (Reverse Proxy / HTTPS)
+      - Secrets nicht in Repo-Dateien — Code-/Repo-Seite verifiziert sauber
+        (03.12.): `.env` gitignored, nur `.env.example` mit leeren
+        Secret-Werten getrackt, Demo-Paket kopiert ausschließlich
+        `.env.example` (New-DemoPackage liest die lokale `.env` nur für
+        `FAQ_INPUT_FILE`). Rest ist Betriebsdiziplin beim Deploy
+      - ~~Debug-Endpoints entfernen oder absichern~~ — weitgehend erledigt
+        (03.12., Commit `65af95c`): doppelter Health-Check-Endpoint entfernt
+        (Audit), `ENABLE_OPENAPI_DOCS=false` blendet `/docs`, `/redoc` und
+        `/openapi.json` aus; keine weiteren Debug-Endpoints im Code gefunden
+      - ~~Rate-Limiting pro Channel~~ — erledigt (siehe oben)
 - [ ] Security-Review mit der IT vereinbaren, sobald Teams-Anbindung und
       Auth-Anbindung eine erste Version haben
 
