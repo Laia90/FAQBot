@@ -12,15 +12,6 @@ Cloud-Hosting**; offen ist noch bare metal vs. Container (§3.2/§4).
 
 ## 1. Kurzfristig (laufende Session)
 
-- [ ] **R9 (Quelle v3 + Golden v2) — läuft, Auswertung offen** — Restart
-      04.12. morgens ausgeführt (Doku-Kommando, Profile/Tag R9, Trials 5000,
-      Ollama lief): Cache-Rebuild 162/162 Cases abgeschlossen, Trials laufen
-      (~2.9 it/s; Zwischenstand bei ~50 %: Best trial 0.9535 — nominell über
-      R7.0 0.9363, aber best_f05 vs. f05_at_recommendation beachten, siehe
-      `docs/evaluation.md`, Parameter-Tuning). Quality-Eval startet danach
-      automatisch. Offen: Auswertung + Compare gegen R7.0; das Ergebnis
-      bestimmt, ob weitere Läufe (schärfere Thresholds, abweichende Konfig)
-      auf der neuen KB lohnen. Details in [Eval-Runs](eval-runs.md).
 - [ ] **Quelle v3 + Golden v2: manuelle Durchsicht** —
       `data/DB-Input/Tabelle_Chatbotfragen_v3.csv` (63 Einträge:
       A-Cluster-Merges 21+24a+43+47a / 23+47b, Split 24b „Wer muss das
@@ -28,8 +19,9 @@ Cloud-Hosting**; offen ist noch bare metal vs. Container (§3.2/§4).
       30 geschärft, Keyword-Fixes 38/5/8/14/26/29/55/46, timetracking aus 21
       entfernt) und `eval/data/golden_dataset_v2.csv` (158 Cases, Remaps
       43→21/24→42/53a+b, neue Coverage-Cases + 24 + 66, drei mehrdeutig-Cases
-      46/6/42) sind Grundlage des R9-Laufs. Zeigt die manuelle Durchsicht
-      Abweichungen → Folge-Lauf auf korrigierter Basis.
+      46/6/42) sind Grundlage des R9-Laufs (Ergebnis: siehe
+      [Eval-Runs](eval-runs.md), R9). Zeigt die Durchsicht Abweichungen →
+      Folge-Lauf auf korrigierter Basis.
 - [ ] **request_looper / Load-Profiler** — Latenzbilanz der aktuellen
       Quick-Config messen (DM entwertet, Produktivpfad ist R7.0/R7.1:
       Instruktion × Zentroiden). Die Loadtest-Matrix auf der finalen
@@ -44,10 +36,10 @@ Cloud-Hosting**; offen ist noch bare metal vs. Container (§3.2/§4).
 
 ## 2. Offene Auswertungen
 
-- [ ] R9 auswerten (siehe §1) — Ergebnis kommt in die B.I.-Zahlen.
 - [ ] B.I.-Bericht/Schulungsfolien aktualisieren — Zahlen liegen vor
-      (R3.0 0.9321, R3.1 0.9363, R7.0 0.9363, R8 0.9340; DM entwertet);
-      R9-Ergebnis ergänzen, sobald ausgewertet.
+      (R3.0 0.9321, R3.1 0.9363, R7.0 0.9363, R8 0.9340, **R9 0.9497**;
+      DM entwertet). Achtung: R9 auf neuem Golden-Set (162 Cases) — nur als
+      Richtwert gegen die alten Läufe nennen.
 
 ## 2a. Pipeline-Verbesserungen — für später diskutiert (noch nicht geplant)
 
@@ -60,7 +52,16 @@ an Retrieval/Reranking ist ein eigener Eval-Strang mit Cache-Hard-Signal.
       `grenzfall_stichwoerter`-Kategorie abholen, die im dichten Score
       untergehen. Braucht: BM25-Index über die KB (Aufbau parallel zum
       Chroma-Rebuild), Tuning-Gruppe für den Fusionsanteil, KPI-Vergleich
-      gegen den Inkumbenten.
+      gegen den Inkumbenten. **R9 (04.12.) hat die Fallauswahl geschärft**:
+      das BM25-Signal ist vor allem als *Reranker-Feature* wirksam —
+      Rettungsbilanz 2/11 gerettete Chroma-Fehl-Tops, und Score-Verteilungen
+      von Paraphrasen (annehmen) und Fallen (ablehnen) überlappen
+      (0.61–1.08 vs. 0.49–0.88), sodass der Gate-Konzept keine Trenn-Schwelle
+      existiert. Details: [Eval-Runs](eval-runs.md), R9-Karte.
+- [ ] **KB-Feinarbeit: 42/21/30-Cluster** — Keyword-Schärfung im
+      Anträge/Formulare/Vorlagen-Cluster; R9-Rettungsbilanz: 4 der 9 nicht
+      geretteten Fälle betreffen genau diesen Cluster (21/30 verdrängen 42).
+      Kleinster Einzelaufwand mit größtem Case-Hebel; danach ggf. Folge-Lauf.
 - [ ] Weitere Kandidaten ( Ranking-Reihenfolge noch offen ):
       Query-Rewriting/HyDE vor dem Retrieval, Cross-Encoder als
       Reranker-Ersatz (Latenz prüfen), Mehrdeutigkeits-Retrieval
@@ -226,6 +227,12 @@ planen (wo nötig als eigener Eval-Strang, siehe §2a).
       Anwendungsfall (aktuelle Antworten passen in Adaptive Cards, einfache
       FAQ); sonst kein Bedarf (Plan: `docs/teams-anbindung-plan.md`,
       Offene Punkte).
+- [ ] **Operating-Point-Toleranz** — Produkt-/Datenschutz-Abwägung: am
+      R9-Arbeitspunkt werden 17 Paraphrasen zugunsten von 0 falschen
+      Antworten abgelehnt. Die Frontier erlaubt großzügigere Punkte
+      (z. B. tp 127 bei 5 fp + 2 wrong). Entscheidung, wie viele Fehlant-
+      werten zugunsten höherer Abdeckung akzeptabel sind — hängt am
+      Einsatzkontext (Teams-Breitenwirksamkeit vs. Vertrauen in Antworten).
 - [ ] **Feature-Konzept Intent-Regex vs. Centroid-Facetten** — ob/von wann
       ein Konzept das andere ersetzt; nur relevant, wenn R7.1 als
       Sieger-Setup steht und die Latenz-/Wartungsfrage neu aufgeht
@@ -240,6 +247,21 @@ planen (wo nötig als eigener Eval-Strang, siehe §2a).
 ## Archiv / erledigt
 
 ### 04.12.2026
+
+- [x] **R9 — Quelle v3 + Golden v2** durchgeführt und ausgewertet:
+      best_f05 0.9535, robuste Empfehlung f05_at_recommendation 0.9497
+      (neuer Bestwert; Golden-Set-Wechsel → R7.0/R8-Vergleich nur Richtwert).
+      Auswertung mit Rettungsbilanz (2/11 gerettet), Cluster-Diagnose
+      (4/9 = 42/21/30), Score-Überlappungs-These und Frontier in der
+      R9-Karte in [Eval-Runs](eval-runs.md). Konsequenzen verankert:
+      BM25-Strang (§2a), 42er-Cluster-Keywords (§2a), Operating-Point-
+      Entscheidung (§5).
+- [x] **Fehlerkategorien-Benennung geschärft** (Dashboard + KPI-Print):
+      „Retrieval" = Chroma-Top-1 falsch & nicht gerettet, „Reranker" =
+      Chroma-Top-1 richtig & verschlechtert, „Gate" = richtiger Entry auf
+      Platz 1 aber abgelehnt. JSON-Keys unverändert (Historie-kompatibel).
+- [x] **truncate(0)-Fix** (siehe separate Commit-Historie): RAM-Historie
+      wuchs bei `NUMBER_OF_TURNS=0` unbegrenzt und floss in den Prompt.
 
 - [x] **Reverse-Proxy-/HTTPS-Plumbing vorbereitet** (`70ada9e`):
       `app/middleware/proxy.py` (`TRUST_PROXY_HEADERS` übernimmt

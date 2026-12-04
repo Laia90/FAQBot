@@ -92,8 +92,58 @@ Golden-Staleness kann FPs erklären, aber nicht rechtfertigen (siehe R8).
 - **Konfiguration**: R3.1-Konfig als Basis (beste Latenz; R4.2-Fallback nur
   falls nötig). Golden v2 lässt die Vergleichsbasis nicht zu — Ergebnis-
   vergleich nur gegen R8 auf derselben Golden-Basis bzw. absolut (fp/wrong).
-- **Danach entscheiden**: lohnen sich schärfere Thresholds / constrained
-  Re-Tuning / abweichende Konfig auf der sauberen KB?
+- **Status: Ergebnis vorliegend (04.12.)** — Tuning (5000 Trials, Cache-Rebuild
+  162 Cases) + Quality-Eval durchgelaufen:
+
+  **Kopfzahlen**: best_f05 **0.9535** (Trial 492; nominal 119/0/29/0 —
+  tp/fp/fn/wrong), robuste Empfehlung **f05_at_recommendation 0.9497**
+  (Plateau-Mitte, Jitter worst case 0.9416; nominal 117/0/31/0) — gegenüber
+  R7.0/R3.1 (0.9363) und R8 (0.9340) der klar beste Stand. Achtung: anderes
+  Golden-Set (162 vs. 138 Cases) → Vergleich zu R7.0/R8 nur als Richtwert.
+  Quality-Eval auf dem Golden-Set: Reranker F0.5 0.929 (Chroma 0.920),
+  Margin-Separation +0.033.
+
+  **Fehler-Attribution (37 Fehler; Semantik = erste versagende Stufe in
+  Retrieval → Reranker → Gate)**: 13 × „Chroma-Top-1 falsch, Reranker hat
+  nicht gerettet", 1 × „vom Reranker verschlechtert", 23 × „vom Gate
+  abgelehnt". Der Gate ist mit 62 % die dominante Fehlerquelle — aber das
+  ist kein Threshold-Problem (siehe unten), sondern Score-Trennung.
+
+  **Rettungsbilanz Reranker**: Chroma hatte bei 11 answerable Cases den
+  falschen Top-1 → Reranker hat **2 gerettet, 9 nicht, 0 verschlechtert**.
+  In 7 der 9 wurde gar nicht umsortiert (Reranker-Top = Chroma-Top): die
+  Feature-Deltas (Intent/Keyword/Zentroid) reichen nie gegen den Basis-Score.
+  Cluster-Diagnose: **4 der 9 sind Entry 42 vs. 21/30** (Anträge/Formulare/
+  Vorlagen-Cluster) — ein KB-Keyword-Fix in diesem Cluster hätte den größten
+  Einzelnutzen. Die restlichen 5 sind Paraphrasen ohne lexikalische
+  Überlappung (Empfang 38/40, Pausenzeiten 53/66, Leitbild 55/60, Logbuch
+  61/62, Kantine 6/13) — für die sind die vorhandenen Features strukturell
+  blind.
+
+  **Score-Trennung (warum der Gate nicht schuld ist)**: Top-Score-Verteilungen
+  überlappen massiv — Paraphrasen 0.61–1.08 vs. Fallen (fast_treffer +
+  negativ, sollen abgelehnt werden) 0.49–0.88. Am Arbeitspunkt: 17/56
+  Paraphrasen unter der Schwelle, 1/14 Fallen darüber. Kein Schwellwert kann
+  beide Populationen trennen; Threshold-Sweep bestätigt die steile Frontier
+  (saubere Region max. tp 119 bei fp=wrong=0; Gate ganz aus: tp 139, aber
+  14 fp + 9 wrong, F0.5 fällt auf 0.87). `grenzfall_mehrdeutig` (soll positiv
+  sein): 2/5 mit richtigem Entry auf Platz 1 aber Score unter Schwelle,
+  3/5 falsch gerankt.
+
+  **Konsequenzen**:
+  - Schärfere Thresholds lohnen sich **nicht** — die saubere Region ist mit
+    tp 119 ausgereizt; die Tuning-Empfehlung ist bewusst die konservative
+    Plateau-Stelle.
+  - Wirksamster Hebel für die Rest-FNs: **BM25/sparsames Signal als
+    Reranker-Feature** (nicht nur als Retrieval-Ergänzung) — gibt dem
+    Reranker einen Hebel, lexikalisch präzise Treffer zu befördern und
+    trennt Paraphrase vs. Falle. → §2a-Strang, R9 schärft die Fallauswahl.
+  - KB-Feinarbeit mit überproportionalem Hebel: Keyword-Schärfung im
+    42/21/30-Cluster (dreh potentially 4 Cases).
+  - Produktfrage (bewusst offen): am aktuellen Punkt bekommen 17 Paraphrasen
+    den Fallback. Ein Punkt weiter rechts auf der Frontier (z. B. tp 127 bei
+    5 fp + 2 wrong) wäre legitim, wenn „lieber häufiger antworten" gewollt
+    ist — Abwägung, kein Bug.
 
 ### R4.1 — Loadtest-Matrix auf der Sieger-Config
 

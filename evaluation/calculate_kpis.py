@@ -1595,11 +1595,11 @@ def print_summary(kpis: dict) -> None:
         print(f"\n ERROR ATTRIBUTION")
         print(f"   Total Errors: {total_errors}")
 
-        for component in [
-            "retrieval",
-            "reranker",
-            "gate",
-            "other",
+        for component, label in [
+            ("retrieval", "Retrieval (Chroma-Top-1 falsch, Reranker hat nicht gerettet)"),
+            ("reranker", "Reranker (Chroma-Top-1 war richtig, danach verschlechtert)"),
+            ("gate", "Gate (richtiger Entry auf Platz 1, aber Score/Abstand zu schwach)"),
+            ("other", "Other"),
         ]:
 
             count = errors.get(component, 0)
@@ -1613,7 +1613,7 @@ def print_summary(kpis: dict) -> None:
                 )
 
                 print(
-                    f"   {component.capitalize():<12}"
+                    f"   {label:<64}"
                     f"{count:>4}"
                     f" ({pct:5.1f}%)"
                 )

@@ -232,21 +232,30 @@
         const pctGate = ((ea.gate || 0) / total * 100).toFixed(1);
 
         body.innerHTML = `
-            ${sectionHeading('Error Attribution', 'Wo werden Antworten falsch aussortiert?')}
+            ${sectionHeading('Error Attribution', 'Fehlerkette: welcher Schritt hat zuerst versagt?')}
             <div class="attribution-bars">
                 <div class="attribution-bar">
                     <div class="ab-fill retrieval" style="height:${pctRetrieval}%"></div>
-                    <div class="ab-label">${pctRetrieval}%<br><small>Retrieval</small></div>
+                    <div class="ab-label">${pctRetrieval}%<br><small>Chroma-Top falsch,<br>nicht gerettet</small></div>
                 </div>
                 <div class="attribution-bar">
                     <div class="ab-fill reranker" style="height:${pctReranker}%"></div>
-                    <div class="ab-label">${pctReranker}%<br><small>Reranker</small></div>
+                    <div class="ab-label">${pctReranker}%<br><small>vom Reranker<br>verschlechtert</small></div>
                 </div>
                 <div class="attribution-bar">
                     <div class="ab-fill gate" style="height:${pctGate}%"></div>
-                    <div class="ab-label">${pctGate}%<br><small>Gate</small></div>
+                    <div class="ab-label">${pctGate}%<br><small>vom Gate<br>abgelehnt</small></div>
                 </div>
             </div>
+            <p class="coverage-note">
+                <strong>Lesart:</strong> „Chroma-Top falsch, nicht gerettet" = der richtige Eintrag war
+                schon nach dem dichten Retrieval nicht auf Platz 1 und der Reranker hat ihn nicht
+                nach vorne geholt (Rettungsversuch fehlgeschlagen). „Vom Reranker verschlechtert" =
+                Chroma hatte den richtigen Eintrag auf Platz 1, der Reranker hat ihn verdrängt.
+                „Vom Gate abgelehnt" = der richtige Eintrag war auf Platz 1, wurde aber wegen
+                Score/Abstand (Schwellwert bzw. Similarity zu konkurrierenden Einträgen) nicht
+                ausgeliefert — Score-Trennung, kein Sortierfehler.
+            </p>
         `;
     }
 
