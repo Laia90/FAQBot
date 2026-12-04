@@ -1,219 +1,66 @@
 # TODO / Roadmap — FAQ-Bot
 
-Stand: 2026-12-03. Kurzfristige Arbeitspakete und mittlere Roadmap-Items
-(Teams, Auth, Golden-Dataset-Automatisierung) in einem Dokument; ausstehende
-Punkte aus der laufenden Session oben, Roadmap unten. Geplante/bewertete
-Eval-Läufe leben in `docs/eval-runs.md` — dieses Dokument verweist nur
-dorthin, statt eigene Run-Pläne zu duplizieren. §4 listet die rein externen
-Abschluss-Schritte nach Go (je Schritt: welcher Live-Test danach läuft),
-§5 die Punkte, die an Entscheidungen (u. a. Datenschutz) hängen.
+Stand: 2026-12-04. Offene Punkte oben (laufende Session, Auswertungen,
+Roadmap), erledigte Dinge unten im Archiv — Details zu erledigten Läufen
+leben in `docs/eval-runs.md`, zu Konfiguration in `docs/konfiguration.md`.
+§4 listet die rein externen Abschluss-Schritte nach Go (je Schritt: welcher
+Live-Test danach läuft), §5 die Punkte, die an Entscheidungen (u. a.
+Datenschutz) hängen. Hosting-Entscheidung (04.12.): **lokal — kein
+Cloud-Hosting**; offen ist noch bare metal vs. Container (§3.2/§4).
 
 ---
 
 ## 1. Kurzfristig (laufende Session)
 
-- [ ] **Quelle v3 + Golden v2: Review ausstehend** — `data/DB-Input/Tabelle_Chatbotfragen_v3.csv`
-      (63 Einträge: A-Cluster-Merges 21+24a+43+47a / 23+47b, Split 24b
-      „Wer muss das Urlaubsformular unterschreiben?", Split 53a/53b,
-      13 ohne `pause`-KW, 30 geschärft, Keyword-Fixes 38/5/8/14/26/29/55/46,
-      timetracking aus 21 entfernt) und `eval/data/golden_dataset_v2.csv`
-      (158 Cases, Remaps 43→21/24→42/53a+b, neue Coverage-Cases für
-      früher leere Einträge + 24 + 66, drei mehrdeutig-Cases 46/6/42)
-      sind geschrieben und warten auf manuelle Durchsicht. Nach GO:
-      Server mit neuer Collection starten → Update → ID-Mapping-Check →
-      Tuning + Quality-Eval (R9) im Hintergrund; Ergebnisse bestimmen,
-      ob weitere Läufe (schärfere Thresholds, abweichende Konfig)
-      auf der neuen KB lohnen.
-
-      Stand 03.12. (Abend): Vorbereitung abgeschlossen — Collection
-      `faq-bot-v3` + DB `../data/chroma-v3` per Server-Update gebaut
-      (65 Docs verifiziert), ID-Mapping-Check: 36 Golden-Cases auf die
-      aktuellen v3-Antworttexte synchronisiert, 0 Abweichungen.
-      Health-Check v6: WARNING-frei bis auf Cluster-Paare (Merge-/Split-
-      Kandidaten, siehe eval-runs). Erster R9-Start wurde abgebrochen
-      (Feierabend, Tuning bräuchte ~30–35 Min: Cache-Rebuild ~20 Min
-      bei ~8 Cases/Min, Trials ~10 Min, Quality aus Cache ~5 Min) —
-      **Neustart morgen auf GO**, komplette Zeit neu anfallen (Cache
-      baut bei den geänderten Inputs ohnehin von vorn), nicht wiederholt
-      abbrechen. Restart-Kommando (cwd `code`):
-      `./.venv/Scripts/python.exe -X utf8 -m evaluation.evaluate --mode
-      tuning --profile R9 --tag R9 --trials 5000 && … --mode quality
-      --profile R9 --tag R9`, Ollama muss laufen.
-- [x] **Health-Check v2** — erledigt (03.12.): Cosine-Raum passend zum
-      Produktiv-Index (Duplikate 0.125 Distanz, Margin-Schwelle jetzt aus
-      `RAG_MIN_SCORE_GAP` statt hartcodierter 0.1 aus L2-Zeiten);
-      Duplikat-/Cluster-/Embedding-Prüfung nutzen gespeicherte Vektoren
-      (`TempChromaStore.get_embeddings()`) statt Neu-Embeddings; drei neue
-      WARN-Prüfungen: Frage-Cluster (≥ 3 gegenseitig ähnliche Fragen),
-      Fragetyp-Mix (eine Frage, mehrere Fragetypen → Split-Kandidaten),
-      Keyword-Hygiene (leer/Tippfehler-/Fremdsprach-Verdacht, fuzzy ≥ 0.8);
-      Report-Cache über `source_fingerprint` + `config_fingerprint`;
-      bewusst NICHT: Paraphrasen-Probes, Gate vor dem Update (Arbeitsregel,
-      nicht Code), Embeddings aus der Produktiv-DB. Tests: 17 grün.
-      Doku: `docs/faq-pflege-anleitung.md` (Abschnitte 4.5–4.7),
-      `docs/evaluation.md` (Health-Check v2).
-- [x] **KB-Revision evaluiert (R8)** — erledigt (03.12.): überarbeitete
-      CSV auf `test6-cosine-rev`, R3.1-Config; f05_at_recommendation
-      0.9340 vs. R7.0 0.9363 — keine Verbesserung, KB-Überarbeitung
-      allein zieht die Rest-FN nicht. Konsequenz: Cluster-Analyse der KB
-      (manuell) → Quelle v3 + Golden v2 (siehe oben). Details in
-      [Eval-Runs](eval-runs.md).
-- [x] **Demo-Deployment umgebaut** — erledigt (03.12.): Skripte nach
-      `deployment/` (windows/ bzw. linux/ je Skript-Paar);
-      `deployment/scripts/New-DemoPackage.ps1` wählt Targets und baut
-      je Target ein Paket mit passenden Skripten, Bash-Pendant
-      `Build-DemoPackage.sh`; Seed-Run-DB im Paket statt JSON
-      (Neuinstallation startet Eval-DB bei 0 — im Demo-README vermerkt;
-      „Update statt Ersetzen" als Roadmap-Item §3.4); `.gitattributes`
-      um `*.ps1 text eol=crlf` erweitert (UTF-8-BOM für Umlaute nötig);
-      OLLAMA_MODEL zurück in `.env.example` (Endpunkte existieren).
-- [x] ~~**`docs/eval-runs.md` lesbar machen**~~ — erledigt (03.12.):
-      Lauf-Karten mit Ziel/Setup/Status statt chronologischem Anhang;
-      R8 auf Ergebnis verdichtet, R9 als Planungs-Karte ergänzt;
-      Konventionen/Metrik/Cache unverändert.
-- [x] **`/admin/eval/production` 404 im Demo-Paket** — behoben (03.12.):
-      zwei Bugs in `_weights_match` (app/services/eval_runs_service.py):
-      (1) Centroid-Facetten-Gewichte wurden positionell verglichen, liegen
-      im Run-Snapshot aber namentlich (`centroid_facet_weight_by_name`) —
-      Vergleich auf die namenbasierte Form umgestellt; (2) inaktive Features
-      sind doppelt codiert (leere Liste vs. lauter 0-Gewichte) und werden
-      jetzt als gleich behandelt. Verifiziert: Live-Snapshot aus
-      `.env.example`-Werten matcht den Seed-Run `3fdc2e09`. Demo-Pakete
-      neu gebaut (`dist/FAQ-Bot-demo-5-windows|linux.zip`).
-
-- [x] DM-Ersatz-Experimente (19.11.): DM=0 mit/ohne Zentroid-DM-Fallback
-      getunt und bewertet — beide unter Baseline (F0.5 0.901 bzw. 0.859 vs.
-      0.907 mit DM; e2e 101/138 vs. 110/138). `.env` zurück auf die
-      Trial-1025-Werte (mit DM). Anleitung: `docs/konfiguration-ohne-decision-model.md`.
-- [x] Zentroid-DM-Fallback = EIN Request für alle unsicheren Facetten
-      (jede Facette eine Frage mit eigenem dm_prompt/Criteria statt
-      Request pro Facette); Provider-Interface `decide()` auf per-Frage-Choices
-      umgestellt; Label-Auswahl filtert jetzt auf Facetten-eigene Labels.
-- [x] **Anderes Embedding-Modell testen** — abgeschlossen (26.11.):
-      `EMBEDDING_MODEL=qwen3-embedding:latest` (0.6b), Chroma-Collection
-      `test6` (49 Docs), Zentroide neu gebaut. e2e-Lauf 26.11. 08:14:
-      TPR87/FP1/FN31/Falsch-0/TN19, F0.5 **0.9255**, Precision 98.9 %
-      (vs. nomic-Referenz: 110/138 selbst, aber schlechteres
-      Precision/Recall-Profil; Restfehler sitzen am Gate, nicht am
-      Retrieval — siehe KPI-Kategorien `grenzfall_stichwoerter`,
-      `grenzfall_mehrdeutig`). Tuning-Lauf 26.11. zeigte zusätzlich:
-      das reine TPE-Optimum lag UNTER dem Inkumbenten (0.8969 vs.
-      0.9255, gleiche Metrik) — deshalb sucht der Tuner jetzt mit
-      festem Inkumbent-Enqueue + multivariatem TPE
-      (`evaluation/parameter_tuning/search.py`).
-- [x] **Geteilter Cache für Tuning und Evaluation** — umgesetzt über die
-      gemeinsame Bibliothek `evaluation/eval_lib.py` (Golden-Loading,
-      Service-Assemblierung, Case-Cache, Rekonstruktion). Beide Tools lesen
-      und schreiben `eval/output/cache/golden_case_cache.json`. Bewährte
-      Invalidierung: harte Signale (Embedding-Modell, Chroma-Collection,
-      Prompt-/Facetten-Deklaration, Floor/Margin, DM-Fallback,
-      content_config-Digest, Zentroid-mtime, Golden-Rows, Schema) erzwingen
-      Neubau — reine Gewichtsänderungen werden stattdessen aus den gecachten
-      Raw-Scores nachgerechnet. Dafür schreibt der Reranker jetzt auch
-      0-Gewicht-Features mit ihrem (echten) Raw-Score in den Breakdown.
-      Detail: Eval aus dem Cache arbeitet mit gepinnten DM-Werten
-      (deterministisch, kein Jitter).
-- [x] **Evaluations-Run-DB** — Design stand (2. Fassung, 26.11.):
-      `docs/eval-run-db-design.md`. Umsetzung abgeschlossen (26.11.):
-      `evaluation/run_db.py` (Runs, Detaildaten, Cache-Archiv, Incumbents,
-      KPI-/Health-Snapshots; alles fehlertolerant), Schema-Bump 3 mit
-      `inputs_hash` + DB-Restore in `eval_lib.load_cache`, Tuner-Hook
-      (`study_name = inputs_hash`, Storage = runs.db, DB-Incumbent als
-      Enqueue-Anker, Seed-Migration), Quality-/Loadtest-/Health-/KPI-Hooks,
-      `app_version`-Bump-Konvention dokumentiert (settings.py, 0.2.0),
-      Tests in `tests/Unit/test_run_db.py` (17 Stück) + autouse
-      `isolated_runs_db`-Fixture (Tests fassen die reale DB nie an).
-      Restposten: erster reale Smoke über evaluate_rag + Tuning (§13).
-- [x] **calculate_kpis: Retrieve Potentials sind harte Konstanten** — behoben
-      (26.11.): `retrieval_top3/5/10_coverage` werden jetzt aus dem
-      Results-CSV (`chroma_top_3/5/10`, normalisiert über answerable wie in
-      `evaluate_rag`) berechnet statt auf nomic-Konstanten (0.9492/0.9746)
-      gepinnt zu sein. Verifiziert: 98.31 % / 100 % für den Lauf 26.11.
-- [x] **Cosine-Umstellung + Instruktions-Retrieval + Eval-Harness** (26.11.,
-      insg. `e9004dd`, `0758057`, `9cc9152`): Chroma-Collections neu mit
-      `hnsw:space: cosine` (Collection `test6-cosine`, rebuild via
-      `evaluation/rebuild_collection.py`); Qwen3-Query-Instruktion
-      (`EMBEDDING_QUERY_INSTRUCTION`, nur Query-seitig, kein DB-Rebuild,
-      Eval-Cache-Hard-Signal); Eval-Harness mit Profil-Overlays
-      (`evaluation/profiles/<name>.env`), Run-Tagging und
-      `--mode tuning/compare` (Workflow + geplante Läufe: `docs/eval-runs.md`).
-      Tuning auf Cosine durch (best_f05 0.9190 nominal → empfohlene robuste
-      Plateau-Stelle f05 0.9109, von der Quality-Eval exakt reproduziert —
-      Differenz zu `best_f05` ist by design, siehe `docs/evaluation.md`,
-      Parameter-Tuning). Offene Frage in den geplanten Runs: Wert von laya
-      (R3.0-Stripped-Baseline vs. G1-Vollkonfiguration).
-- [x] **calculate_kpis: Results-Auswahl zeitsortiert** — behoben (26.11.):
-      Auswahl der neuesten Results-Datei nach mtime statt lexikographisch
-      (hat den 14:39er-Cosine-Lauf mit dem alten `tuned-de`-CSV verwechselt
-      und fälschlicherweise f05 0.9337 statt 0.9109 gemeldet).
+- [ ] **R9 (Quelle v3 + Golden v2) — läuft, Auswertung offen** — Restart
+      04.12. morgens ausgeführt (Doku-Kommando, Profile/Tag R9, Trials 5000,
+      Ollama lief): Cache-Rebuild 162/162 Cases abgeschlossen, Trials laufen
+      (~2.9 it/s; Zwischenstand bei ~50 %: Best trial 0.9535 — nominell über
+      R7.0 0.9363, aber best_f05 vs. f05_at_recommendation beachten, siehe
+      `docs/evaluation.md`, Parameter-Tuning). Quality-Eval startet danach
+      automatisch. Offen: Auswertung + Compare gegen R7.0; das Ergebnis
+      bestimmt, ob weitere Läufe (schärfere Thresholds, abweichende Konfig)
+      auf der neuen KB lohnen. Details in [Eval-Runs](eval-runs.md).
+- [ ] **Quelle v3 + Golden v2: manuelle Durchsicht** —
+      `data/DB-Input/Tabelle_Chatbotfragen_v3.csv` (63 Einträge:
+      A-Cluster-Merges 21+24a+43+47a / 23+47b, Split 24b „Wer muss das
+      Urlaubsformular unterschreiben?", Split 53a/53b, 13 ohne `pause`-KW,
+      30 geschärft, Keyword-Fixes 38/5/8/14/26/29/55/46, timetracking aus 21
+      entfernt) und `eval/data/golden_dataset_v2.csv` (158 Cases, Remaps
+      43→21/24→42/53a+b, neue Coverage-Cases + 24 + 66, drei mehrdeutig-Cases
+      46/6/42) sind Grundlage des R9-Laufs. Zeigt die manuelle Durchsicht
+      Abweichungen → Folge-Lauf auf korrigierter Basis.
 - [ ] **request_looper / Load-Profiler** — Latenzbilanz der aktuellen
-      Quick-Config messen (DM inzwischen entwertet, Produktivpfad ist
-      R7.0/R7.1: Instruktion × Zentroiden). Die Loadtest-Matrix auf der
-      finalen Sieger-Config ist als **R4.1** in [Eval-Runs](eval-runs.md)
-      geplant; die Latenz-Signatur/KPI-Assoziation (Commit `aac99ed`)
-      stellt sicher, dass Loadtests nur bei latenzrelevanter Änderung
-      nötig sind.
-- [x] **Dokumentation heben** — erledigt (26.11.): `docs/konfiguration.md`
-      (Cosine-Score-Skala, `EMBEDDING_MODEL`, `EMBEDDING_QUERY_INSTRUCTION`,
-      `CENTROID_*`, `centroid_facets`, `DB_PATH` statt `CHROMA_PATH`),
-      `docs/evaluation.md` (Eval-Harness: Profile, Tagging, Compare,
-      Optuna-Tuning-Phasen inkl. `best_f05` vs. `f05_at_recommendation`),
-      README-Architekturzeile. Tuning-README ist schon aktuell.
-- [x] **Anwendungs-Anleitungen** ergänzt (2026-12-01) — rollenbasiert:
-      - FAQ-Pflege: `docs/faq-pflege-anleitung.md` (nur
-        Quelldatei pflegen + Health-Check-Deutung; komplett technikfrei —
-        Auslöseweg Portal/Teams steht noch aus, Abschnitt ist als
-        Platzhalter markiert)
-      - IT normaler Betrieb: `docs/anleitung-it-betrieb.md`
-        (Einrichtung, Update vorher/nachher, Backup, Fehlerbild-Leitfaden)
-      - Qualität verbessern: `docs/anleitung-qualitaet.md`
-        (Stellschrauben + Folgeaktionen, Qualitäts-Zyklus
-        Tuning→Eval→Compare, KPI-Lesart, Do/Don't)
+      Quick-Config messen (DM entwertet, Produktivpfad ist R7.0/R7.1:
+      Instruktion × Zentroiden). Die Loadtest-Matrix auf der finalen
+      Sieger-Config ist als **R4.1** in [Eval-Runs](eval-runs.md) geplant;
+      die Latenz-Signatur/KPI-Assoziation (Commit `aac99ed`) stellt sicher,
+      dass Loadtests nur bei latenzrelevanter Änderung nötig sind.
 - [ ] **Codebase-Review** — DRY/YAGNI/Namenskonventionen, „test behaviour
-      not implementation". Bekannte Kandidaten:
-      - `app/dependencies/chat.py` baut ein `AnswerabilityGate`, übergibt aber
-        `answerability_gate=None` (Altstand klären)
-      - Feature-Muster-Uniformität: Intent-Regex (content_config
-        `fragetyp_filter`) vs. Centroid-Facetten — Entscheidung treffen,
-        ob/von wann ein Feature-Konzept das andere ersetzt
-- [x] **`CENTROID_DM_FALLBACK=True` praktisch testen** — erledigt (02.12.,
-      R4.2): entwertet — f05_at_recommendation 0.93625 ≈ R7.0/R3.1, der
-      nominale best_f05 0.9412 trägt nicht (Intent wird vom Optimum
-      faktisch auf 0 gefahren, FP↓/FN↑-Trade ohne F0.5-Fortschritt, dafür
-      zusätzlicher laya-Call). Details in [Eval-Runs](eval-runs.md).
-      R4.3 (Jitter, anderer Seed) bestätigte R7.0 als seed-stabil.
-- [x] **Git-Commit** — erledigt: der Altbestand (parameter_tuning/,
-      Zentroid-Module, Feature-Factory, Output-Umsortierung) ist seit dem
-      19.11. thematisch eingecheckt; seither laufen Doku-/Eval-Arbeiten in
-      kleinen Einzel-Commits.
+      not implementation". Bekannter Kandidat: `app/dependencies/chat.py`
+      baut ein `AnswerabilityGate`, übergibt aber `answerability_gate=None`
+      (Altstand klären). Die Frage Intent-Regex vs. Centroid-Facetten ist
+      als Entscheidung in §5 gelistet.
 
 ## 2. Offene Auswertungen
 
-- [x] ~~Tuning-Ergebnis der Centroid-Gruppe auswerten~~ — erledigt
-      (01.12., R3.1: frisch getunt, f05 0.9363, einziger positiv
-      getragener Einzelfaktor; Details in [Eval-Runs](eval-runs.md)).
-- [x] ~~KB-Revision evaluiern (überarbeitete CSV)~~ — erledigt (03.12., R8):
-      siehe Kurzfristig oben — 0.9340 vs. 0.9363, keine Verbesserung;
-      Nachfolger ist die Quelle-v3-Reihe (R9).
-- [ ] Intent-Regex vs. Centroid-fragetyp: Gewicht-0-Test im Tuning und
-      Regex ggf. ablösen — über die Faktor-Reihe hinaus nicht mehr
-      explizit geplant; nur noch sinnvoll, wenn R7.1 als Sieger-Setup
-      steht und die Latenz-/Wartungsfrage neu aufgeht.
-- [ ] B.I.-Bericht/Schulungsfolien aktualisieren — Zahlen liegen jetzt
-      vor (R3.0 0.9321, R3.1 0.9363, R7.0 0.9363, R8 0.9340; DM entwertet).
+- [ ] R9 auswerten (siehe §1) — Ergebnis kommt in die B.I.-Zahlen.
+- [ ] B.I.-Bericht/Schulungsfolien aktualisieren — Zahlen liegen vor
+      (R3.0 0.9321, R3.1 0.9363, R7.0 0.9363, R8 0.9340; DM entwertet);
+      R9-Ergebnis ergänzen, sobald ausgewertet.
 
 ## 2a. Pipeline-Verbesserungen — für später diskutiert (noch nicht geplant)
 
 Ideen aus der Diskussion, bewusst zurückgestellt, bis die Run-Reihe
-(R4/R5) abgeschlossen und ein Sieger-Setup festgezurrt ist. Jede Änderung
-an Retrieval/Reranking ist ein eigener R8-Strang mit Cache-Hard-Signal.
+abgeschlossen und ein Sieger-Setup festgezurrt ist. Jede Änderung
+an Retrieval/Reranking ist ein eigener Eval-Strang mit Cache-Hard-Signal.
 
 - [ ] **BM25 / hybrides Retrieval** — sparse Ergänzung (oder Fusion, z. B.
       RRF) zum dichten Chroma-Retrieval; Ziel: die Rest-FN der
       `grenzfall_stichwoerter`-Kategorie abholen, die im dichten Score
       untergehen. Braucht: BM25-Index über die KB (Aufbau parallel zum
       Chroma-Rebuild), Tuning-Gruppe für den Fusionsanteil, KPI-Vergleich
-      gegen R7.0.
+      gegen den Inkumbenten.
 - [ ] Weitere Kandidaten ( Ranking-Reihenfolge noch offen ):
       Query-Rewriting/HyDE vor dem Retrieval, Cross-Encoder als
       Reranker-Ersatz (Latenz prüfen), Mehrdeutigkeits-Retrieval
@@ -245,73 +92,26 @@ an Retrieval/Reranking ist ein eigener R8-Strang mit Cache-Hard-Signal.
 
 ### 3.2 Teams-Anbindung
 
-Plan: `docs/teams-anbindung-plan.md` (Phasen A–D; m365agentsplayground
-als lokaler Teams-Ersatz, Umsetzung nach Go-Ahead). Kurzliste:
+Plan: `docs/teams-anbindung-plan.md`. Stand (04.12.): **Phasen A–C lokal
+abgeschlossen** (Protokollschicht + Playground-Verifikation, Adaptive Cards,
+async/Loading-Card/Token-Auth-Skelett — Details im Archiv). Der Produktivgang
+ist Schritt 3 in §4; die Testrecherche (m365agentsplayground statt Emulator/
+Agents Toolkit) ist abgeschlossen. Offen lokal:
 
-- [ ] Produktionaler Kanal: Azure Bot Service → Microsoft Teams (adaptive
-      Cards statt Chat-UI); klären, wie Datei-/Karten-Antworten transportiert
-      werden
-- [ ] Recherche Microsoft-Test-Ökosystem (statt eigenem Test-Setup):
-      - Bot Framework **Emulator** für lokale End-to-End-Tests
-      - **Microsoft 365 Agents Toolkit** (ehem. Teams Toolkit) für
-        Lokaldebugging und Provisionierung
-      - Unit-Tests der Bot-Logik unabhängig vom Kanal (BotAdapter-Abstraktion)
-- [x] Langlaufende Antworten: vom 5-s-Budget gelöst (03.12.) —
-      `TEAMS_ASYNC_REPLY` + `TEAMS_LOADING_CARD`: Platzhalter-Karte
-      („Antwort folgt") wird per PUT durch die Antwort-Karte ersetzt,
-      Fallback auf neue Nachricht; Fake-Kanal-E2E-Tests. Damit ist
-      **Phase C ohne Tenant abgeschlossen** — der Rest der Phase
-      (echtes proaktives Messaging gegen Azure) ist an Phase D gekoppelt.
-- [ ] Deployment-Trennung beachten: aktueller Service läuft lokal mit Ollama;
-      Teams-Anbindung braucht definierten Hosting-Weg (Server in der Firma
-      vs. Azure Bot Service-Tunneling) — mit IT klären
-- [ ] Rate-Limits/Retry-Verhalten des Teams-Kanals beim Load-Profiler mittesten
+- [ ] **Bare metal vs. Container** — Hosting ist entschieden: lokal, kein
+      Cloud-Hosting (04.12.). Offen ist nur die Form (Firmenserver direkt
+      vs. Container); betrifft Betrieb/Backup und den Update-Weg (§3.4) —
+      mit IT klären, Fließtext in `docs/teams-anbindung-plan.md`, Phase D.1.
 
 ### 3.3 Sicherheit
 
-- [x] **Rollenbasierte Auth** — Grundgerüst umgesetzt (Dez. 2026):
-      `AUTH_BACKEND` mit `off` (Dev/Eval), `mock` (Header-Identity, Tests) und
-      `oidc` (Microsoft Entra, `app/auth/oidc.py` inkl.
-      `AZURE_GROUP_ROLE_MAP`); Portal-Login mit signierter Session
-      (SessionMiddleware, `AUTH_SESSION_SECRET`); Router-Level
-      `require_roles` (Rollen `chat`/`admin`); Tests in
-      `tests/Unit/test_auth.py` und OIDC-Tests. Offen für Produktion:
-      Entra-App-Registrierung bei der IT beantragen, `AUTH_SESSION_SECRET`
-      setzen, Backend auf `oidc` umstellen.
-- [x] **Prompt-Injection-Schutz + Query-Logging + Rate-Limiting** — erledigt
-      (03.12., Commit `65af95c`): `app/security/query_filter.py`
-      (harte Blocks: leer/Steuerzeichen/zu lang; Soft-Flag `prompt_signature`
-      per Injection-Regexes, 400 mit Reason-Codes — die DM-Ausgabe war schon
-      vorher Label-Only), `QUERY_LOGGING=off | suspicious | on` über
-      `app/security/query_logging.py` (default off = Datenschutz; suspicious =
-      nur vorfiltermarkierte Queries mit Reason-Codes; on = alle Queries),
-      Fixed-Window-Rate-Limits pro Identity/Teams-Absender über
-      `app/security/rate_limit.py` (`RATE_LIMIT_PORTAL_PER_MIN` /
-      `RATE_LIMIT_TEAMS_PER_MIN`, 0 = aus). Verdrahtet in Portal-Chat-Routen
-      und Teams-Eingang. Tests: `tests/Unit/test_query_security.py` (17).
-      Bewusst offen: Regelung, welcher Logging-Modus produktiv gilt —
-      bleibt für den Produktivgang.
-- [ ] **Restliche Basics durchziehen** (wenn Auth steht):
-      - HTTPS-Erzwingung/Konfiguration hinter Reverse Proxy — Code-Seite
-        vorbereitet (03.12.): `app/middleware/proxy.py` (Proxy-Header-Übernahme
-        `TRUST_PROXY_HEADERS`, Redirect + Secure-Cookie + HSTS via
-        `ENFORCE_HTTPS`), verdrahtet in `app/main.py`, Unit-Tests
-        `tests/Unit/test_https_proxy.py` (12), Live-Tests vorbereitet
-        (`tests/Integration/test_https_live.py`, `HTTPS_INTEGRATION=1`).
-        Rest: Reverse Proxy aufsetzen + beide Flags in der `.env` —
-        Details in `docs/konfiguration.md` (Reverse Proxy / HTTPS)
-      - Secrets nicht in Repo-Dateien — Code-/Repo-Seite verifiziert sauber
-        (03.12.): `.env` gitignored, nur `.env.example` mit leeren
-        Secret-Werten getrackt, Demo-Paket kopiert ausschließlich
-        `.env.example` (New-DemoPackage liest die lokale `.env` nur für
-        `FAQ_INPUT_FILE`). Rest ist Betriebsdiziplin beim Deploy
-      - ~~Debug-Endpoints entfernen oder absichern~~ — weitgehend erledigt
-        (03.12., Commit `65af95c`): doppelter Health-Check-Endpoint entfernt
-        (Audit), `ENABLE_OPENAPI_DOCS=false` blendet `/docs`, `/redoc` und
-        `/openapi.json` aus; keine weiteren Debug-Endpoints im Code gefunden
-      - ~~Rate-Limiting pro Channel~~ — erledigt (siehe oben)
-- [ ] Security-Review mit der IT vereinbaren, sobald Teams-Anbindung und
-      Auth-Anbindung eine erste Version haben
+Lokal abgeschlossen (Archiv für Details): rollenbasierte Auth mit
+`AUTH_BACKEND` off/mock/oidc, Query-Vorfilter + 3-stufiges Query-Logging +
+Rate-Limiting (Commit `65af95c`), Reverse-Proxy-/HTTPS-Plumbing (Commit
+`70ada9e`), Secrets-Review verifiziert sauber. Offen:
+
+- Produktivgang → §4 (Schritte 1–3, 5)
+- Produktiver `QUERY_LOGGING`-Modus → §5 (Datenschutz-Entscheidung)
 
 ### 3.4 Demo-Deployment — Upgrade auf „Update statt Ersetzen"
 
@@ -341,9 +141,11 @@ laufen danach über https), dann Auth, dann Teams. **Keiner dieser Schritte
 braucht Code-Änderungen — nur Setup + `.env`.** Nach jedem Schritt der
 dazugehörige Live-Test gegen die laufende Produktiv-Umgebung.
 
-- [ ] **1. Hosting + Reverse Proxy mit HTTPS** (IT: Server in der Firma,
-      Proxy davor; App nur vom Proxy erreichbar — Bind `127.0.0.1` oder
-      Firewall). `.env`: `TRUST_PROXY_HEADERS=True`, `ENFORCE_HTTPS=True`
+- [ ] **1. Hosting + Reverse Proxy mit HTTPS** — Hosting steht fest: lokal
+      (Firmenserver, kein Cloud-Hosting; bare metal oder Container, §3.2).
+      IT: Server bereitstellen (dort auch Ollama), Reverse Proxy davor,
+      App nur vom Proxy erreichbar (Bind `127.0.0.1` oder Firewall).
+      `.env`: `TRUST_PROXY_HEADERS=True`, `ENFORCE_HTTPS=True`
       (Details: `docs/konfiguration.md`, Reverse Proxy / HTTPS).
       Danach: `set HTTPS_INTEGRATION=1 && python -m pytest
       tests/Integration/test_https_live.py` — prüft echten 301-Redirect,
@@ -358,10 +160,11 @@ dazugehörige Live-Test gegen die laufende Produktiv-Umgebung.
       voller Portal-Login via `FAQBOT_OIDC_TEST_CODE` (Ablauf im
       Test-Docstring).
 - [ ] **3. Teams-Anbindung Phase D** (parallel zur Registrierung
-      beantragen: Azure Bot Service, App-ID/Secret bzw. Managed Identity,
-      Teams-Kanal aktivieren; Messaging-Endpoint zeigt auf den Server
-      aus Schritt 1). `.env`: `TEAMS_BOT_AUTH=required` +
-      `TEAMS_MICROSOFT_APP_ID`; Rollen-Mapping `from.aadObjectId` →
+      beantragen: Azure Bot Service als Kanal — das ist kein Cloud-Hosting
+      des Services, sondern der Weg nach Teams —, App-ID/Secret bzw.
+      Managed Identity, Teams-Kanal aktivieren; Messaging-Endpoint zeigt
+      auf den lokalen Server aus Schritt 1). `.env`: `TEAMS_BOT_AUTH=required`
+      + `TEAMS_MICROSOFT_APP_ID`; Rollen-Mapping `from.aadObjectId` →
       App-Rollen klären (Plan: `docs/teams-anbindung-plan.md`, Phase D).
       Danach: `set TEAMS_INTEGRATION=1 && python -m pytest
       tests/Integration/test_teams_live.py` — Connector-Versand an echte
@@ -410,10 +213,6 @@ planen (wo nötig als eigener Eval-Strang, siehe §2a).
       Anwendungsfall (aktuelle Antworten passen in Adaptive Cards, einfache
       FAQ); sonst kein Bedarf (Plan: `docs/teams-anbindung-plan.md`,
       Offene Punkte).
-- [ ] **Hosting-Weg für den Service** — Firmenserver (dort auch Ollama)
-      vs. Azure-näheres Setup; ist Teil des Teams-Phase-D-Go-aheads und
-      betrifft Betrieb/Backup (mit IT klären, Fließtext in
-      `docs/teams-anbindung-plan.md`, Phase D.1).
 - [ ] **Feature-Konzept Intent-Regex vs. Centroid-Facetten** — ob/von wann
       ein Konzept das andere ersetzt; nur relevant, wenn R7.1 als
       Sieger-Setup steht und die Latenz-/Wartungsfrage neu aufgeht
@@ -425,17 +224,119 @@ planen (wo nötig als eigener Eval-Strang, siehe §2a).
 
 ---
 
-## Archiv / erledigt (Auswahl)
+## Archiv / erledigt
 
+### 04.12.2026
+
+- [x] **Reverse-Proxy-/HTTPS-Plumbing vorbereitet** (`70ada9e`):
+      `app/middleware/proxy.py` (`TRUST_PROXY_HEADERS` übernimmt
+      X-Forwarded-Proto/-For; `ENFORCE_HTTPS` = 301-Redirect + Secure-Cookie
+      + HSTS), verdrahtet in `app/main.py`; 12 Unit-Tests, Live-Tests
+      vorbereitet. Doku: `docs/konfiguration.md` (Reverse Proxy / HTTPS).
+- [x] **todo.md umgebaut**: §4 (rein externes nach Go) + §5 (Entscheidungen)
+      ergänzt, erledigte Punkte ins Archiv verschoben.
+- [x] **R9-Restart** (siehe §1) — der am 03.12. abgebrochene Lauf läuft
+      mit dokumentiertem Kommando durch.
+
+### 03.12.2026
+
+- [x] **Security-Paket** (`65af95c`): Query-Vorfilter `app/security/query_filter.py`
+      (harte Blocks leer/Steuerzeichen/zu lang, Soft-Flag `prompt_signature`
+      per Injection-Regexes, 400 mit Reason-Codes; DM-Ausgabe war schon
+      Label-Only); `QUERY_LOGGING=off|suspicious|on` über
+      `app/security/query_logging.py` (default off); Fixed-Window-Rate-Limits
+      pro Identity/Teams-Absender (`app/security/rate_limit.py`,
+      `RATE_LIMIT_PORTAL_PER_MIN`/`RATE_LIMIT_TEAMS_PER_MIN`). Verdrahtet in
+      Portal-Chat und Teams-Eingang; doppelter Health-Check entfernt (Audit),
+      `ENABLE_OPENAPI_DOCS=false` blendet `/docs`/`/redoc`/`/openapi.json`
+      aus. Tests: `tests/Unit/test_query_security.py` (17).
+- [x] **Secrets-Review verifiziert**: `.env` gitignored, nur `.env.example`
+      mit leeren Secret-Werten getrackt; Demo-Paket kopiert ausschließlich
+      `.env.example` (New-DemoPackage liest die lokale `.env` nur für
+      `FAQ_INPUT_FILE`). Rest ist Betriebsdiziplin beim Deploy.
+- [x] **Health-Check v2**: Cosine-Raum passend zum Produktiv-Index,
+      gespeicherte Vektoren statt Neu-Embeddings, drei neue WARN-Prüfungen
+      (Frage-Cluster, Fragetyp-Mix, Keyword-Hygiene), Report-Cache über
+      Fingerprints; Tests 17 grün. Doku: `docs/faq-pflege-anleitung.md`
+      (4.5–4.7), `docs/evaluation.md`.
+- [x] **R8 — KB-Revision evaluiert** (auf `test6-cosine-rev`, R3.1-Config):
+      f05_at_recommendation 0.9340 vs. R7.0 0.9363 — keine Verbesserung,
+      KB-Überarbeitung allein zieht die Rest-FN nicht. Konsequenz: Quelle v3
+      + Golden v2 (R9). Details in [Eval-Runs](eval-runs.md).
+- [x] **Demo-Deployment umgebaut**: Skripte nach `deployment/`
+      (windows/linux je Paar), `New-DemoPackage.ps1` mit Target-Wahl,
+      Bash-Pendant `Build-DemoPackage.sh`; Seed-Run-DB im Paket statt JSON;
+      `.gitattributes` `*.ps1 text eol=crlf`; OLLAMA_MODEL zurück in
+      `.env.example`.
+- [x] **`docs/eval-runs.md` lesbar gemacht**: Run-Cards statt chronologischem
+      Anhang; R8 verdichtet, R9 als Planungs-Karte.
+- [x] **`/admin/eval/production` 404 im Demo-Paket behoben**: zwei Bugs in
+      `_weights_match` (app/services/eval_runs_service.py) —
+      Centroid-Facetten-Gewichte namenbasiert vergleichen, inaktive Features
+      als gleich behandeln. Verifiziert gegen Seed-Run `3fdc2e09`; Pakete
+      neu gebaut (`dist/FAQ-Bot-demo-5-*`).
+- [x] **Teams Phase C ohne Tenant abgeschlossen** (`6492a23`, `a1874fb`):
+      `TEAMS_ASYNC_REPLY` + `TEAMS_LOADING_CARD` — Platzhalter-Karte wird per
+      PUT durch die Antwort-Karte ersetzt (Fallback neue Nachricht);
+      Token-Auth-Skelett (`TEAMS_BOT_AUTH`, `app/teams/auth.py`, Validator
+      gegen Bot-Framework-JWKS), Query-Vorfilter am Eingang, Welcome/Typing;
+      Fake-Kanal-E2E (`tests/Integration/test_teams_fake_channel.py`). Der
+      Rest von Phase C (echtes proaktives Messaging) ist an Phase D (§4.3)
+      gekoppelt. Teamplan-Phasen A (`b6df5e3`: Protokollschicht + Playground,
+      beide Delivery-Modes verifiziert) und B (`967c665`: Adaptive Cards mit
+      Quellen) ebenfalls abgeschlossen; Testrecherche entschieden:
+      m365agentsplayground statt Emulator/Agents Toolkit.
+
+### 02.12.2026
+
+- [x] **`CENTROID_DM_FALLBACK=True` praktisch getestet** (R4.2): entwertet —
+      f05_at_recommendation 0.93625 ≈ R7.0/R3.1, nominaler best_f05 0.9412
+      trägt nicht (Intent wird faktisch auf 0 gefahren). R4.3 (Jitter,
+      anderer Seed) bestätigte R7.0 als seed-stabil. [Eval-Runs](eval-runs.md).
+- [x] **R3.1 — Centroid-Gruppe frisch getunt**: f05 0.9363, einziger positiv
+      getragener Einzelfaktor. [Eval-Runs](eval-runs.md).
+
+### 26.11.2026
+
+- [x] **Cosine-Umstellung + Instruktions-Retrieval + Eval-Harness**
+      (`e9004dd`, `0758057`, `9cc9152`): Collections neu mit
+      `hnsw:space: cosine` (`test6-cosine`), Qwen3-Query-Instruktion
+      (nur Query-seitig), Eval-Harness mit Profil-Overlays und
+      `--mode tuning/compare`. Cosine-Tuning: best_f05 0.9190 nominal →
+      robuste Plateau-Stelle f05 0.9109, von der Quality-Eval exakt
+      reproduziert.
+- [x] **Evaluations-Run-DB** (`f39b320`, Design: `docs/eval-run-db-design.md`):
+      `evaluation/run_db.py` (Runs, Detaildaten, Cache-Archiv, Incumbents),
+      Schema 3 mit `inputs_hash` + DB-Restore, Tuner-Hook (Incumbent-Enqueue),
+      Quality-/Loadtest-/Health-/KPI-Hooks, Tests `tests/Unit/test_run_db.py`
+      (17). Restposten „erster realer Smoke" → erledigt mit R4.2/R7-Läufen.
+- [x] **Geteilter Cache für Tuning und Evaluation** über
+      `evaluation/eval_lib.py` (Golden-Loading, Service-Assemblierung,
+      Case-Cache, Rekonstruktion); harte Invalidierungssignale, reine
+      Gewichtsänderungen werden aus gecachten Raw-Scores nachgerechnet.
+- [x] **Anderes Embedding-Modell getestet**: `qwen3-embedding:latest` (0.6b),
+      F0.5 0.9255, Precision 98.9 % — Restfehler am Gate, nicht am Retrieval;
+      Tuner sucht seither mit festem Inkumbent-Enqueue + multivariatem TPE.
+- [x] **calculate_kpis-Fixes**: Retrieve Potentials aus dem Results-CSV
+      statt nomic-Konstanten (98.31 %/100 % verifiziert); Results-Auswahl
+      zeitsortiert statt lexikographisch.
+- [x] **Dokumentation heben**: `docs/konfiguration.md` (Cosine-Skala,
+      Embedding-Modell/-Instruktion, Zentroiden, DB_PATH), `docs/evaluation.md`
+      (Eval-Harness, Tuning-Phasen inkl. best_f05 vs. f05_at_recommendation).
+
+### 01.12. / 19.11.2026 (und früher — Auswahl)
+
+- [x] **Anwendungs-Anleitungen** (01.12., rollenbasiert):
+      `docs/faq-pflege-anleitung.md`, `docs/anleitung-it-betrieb.md`,
+      `docs/anleitung-qualitaet.md`.
+- [x] **DM-Ersatz-Experimente** (19.11.): DM=0 mit/ohne Zentroid-DM-Fallback
+      unter Baseline (F0.5 0.901/0.859 vs. 0.907) — `.env` zurück auf DM;
+      Anleitung `docs/konfiguration-ohne-decision-model.md`.
+      Zentroid-DM-Fallback seither EIN Request für alle unsicheren Facetten.
 - [x] Zentroid-Klassifikation (Store, Cascade-Classifier, Match-Feature,
-      Factory)
-- [x] DB-Update + Zentroid-Rebuild verdrahtet (Integrationstest)
-- [x] Feature-Factory (`app/quality/ranking/feature_factory`), 4 Duplikate
-      entfernt; evaluate_rag misst jetzt das Live-Feature-Set inkl. Zentroide
-- [x] Tuning centroid-aware + konfigurierbare Gruppen (`tuning_config.yaml`)
-- [x] Tuning-Cache persistiert + Sampler-Seed + Weights-Snapshot
-- [x] Output-Unterordner Tuning/Loadtest/Qualitätsevaluation/KPIs
-- [x] Fortschrittsbalken in `evaluate_rag`
-- [x] Heuristischer Sondierlauf mit aktiven Centroid-Gewichten (106/138;
-      Resultat: Gate-Margin-Effekt ungetunter Parameter — bestätigt Bedarf
-      für das Centroid-Tuning)
+      Factory); DB-Update + Zentroid-Rebuild verdrahtet; Feature-Factory
+      (`app/quality/ranking/feature_factory`, 4 Duplikate entfernt);
+      centroid-aware Tuning mit konfigurierbaren Gruppen (`tuning_config.yaml`);
+      persistenter Tuning-Cache (+ Sampler-Seed, Weights-Snapshot);
+      Output-Unterordner; Fortschrittsbalken in `evaluate_rag`; heuristischer
+      Sondierlauf (106/138 — bestätigte den Bedarf für Centroid-Tuning).
