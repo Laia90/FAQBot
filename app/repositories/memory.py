@@ -19,6 +19,14 @@ class MemoryConversationRepository(ConversationRepository):
 
     # Truncate the conversation to a maximum number of turns so that it doesn't grow indefinitely.
     # This is useful for memory management and performance.
+    # max_turns <= 0 disables the history entirely (Datenschutz-Default in der
+    # .env): stored turns werden verworfen, statt sie via messages[-0:] (=
+    # Slice ab Index 0) alle zu behalten.
     async def truncate(self, conversation_id: str, max_turns: int=5) -> None:
-        if conversation_id in self._conversations and len(self._conversations[conversation_id].messages) > max_turns:
-            self._conversations[conversation_id].messages = self._conversations[conversation_id].messages[-max_turns:]
+        if conversation_id not in self._conversations:
+            return
+        messages = self._conversations[conversation_id].messages
+        if max_turns <= 0:
+            messages.clear()
+        elif len(messages) > max_turns:
+            self._conversations[conversation_id].messages = messages[-max_turns:]
