@@ -12,6 +12,60 @@ Cloud-Hosting**; offen ist noch bare metal vs. Container (§3.2/§4).
 
 ## 1. Kurzfristig (laufende Session)
 
+- [ ] **Reranker + Kontext-Gate im generativen Pfad — Plan, noch nicht
+      implementiert.** Der generative Pfad (`/chat`, `/chat/stream`) nutzt
+      bislang nur das Chroma-Score-Filter (`retrieve()`), der Reranker läuft
+      nur im Quick-Pfad; `dependencies/chat.py` baut dafür tote Objekte
+      (Reranker ohne DM, `answerability_gate=None`). Zielbild:
+
+      ```
+      Frage → Chroma-Retrieval (Top-K) → Reranker → Kontext-Gate → Prompt (+ System-Prompt) → LLM
+                                                     │
+                                     top < floor → leerer Kontext → Fallback ohne LLM-Call
+      ```
+
+      Gate-Semantik — bewusst anders als im Quick-Pfad, eigener Schwellwert-
+      satz (`RAG_CHAT_MIN_SCORE`, `RAG_CHAT_MIN_GAP`, ggf.
+      `RAG_CHAT_MAX_CANDIDATES`), getrennt von `RAG_MIN_SCORE`/`MIN_GAP`:
+      - `min_score` = **Hart-Reject-Floor**: nur wenn *kein* Kandidat
+        plausibel ist (`top < floor`) → Kontext leer, ChatService gibt
+        direkt `standard_fallback` zurück (kein LLM-Call — genau der Fall,
+        in dem LLMs ungern selbst kapitulieren).
+      - `min_gap` = **Relevanz-Fenster (Trimm)**, keine Ablehnung:
+        Kandidaten, die weiter als `gap` unter dem Top liegen, fliegen aus
+        dem Kontext (Prompt-Rauschen begrenzen). Ambiguität wird bewusst
+        NICHT abgelehnt — das LLM bekommt lieber mehrere Kandidaten und
+        beurteilt Relevanz selbst.
+      - Gate-Entscheid/Reason wandert in den `RagContext`.
+
+      Umsetzungsschritte:
+      1. Neue Gate-Variante in `app/quality/answerability/`
+         (z. B. `ContextGate.evaluate_context(...)`) neben
+         `evaluate_quick` — Quick-Pfad unangetastet.
+      2. `RagService.retrieve()`: Reranker nach `_retrieve_candidates`
+         (Feature-Set **identisch zum Quick-Pfad**, inkl. DM — im
+         Live-Betrieb werden ohnehin nur aktive Gewichte gecallt), dann
+         Kontext-Gate; `RagContext` erweitern.
+      3. `dependencies/chat.py`: echten Reranker + Chat-Gate verdrahten,
+         tote Objekte fallen weg.
+      4. **Honesty-Anweisung gehört in den System-Prompt** (System-Prompt-
+         Template/SystemPromptStep, kein separater Prompt-Baustein):
+         „Wenn keine Quelle passt, sag das statt zu raten" — gegen die
+         LLM-Schwäche, nichts zu wissen ungern zuzugeben.
+      5. `ChatService`: Hart-Reject → `standard_fallback` direkt.
+      6. Tests: Gate-Semantik (Floor-Reject ja, Ambiguitäts-Reject nein,
+         Fenster-Trimm), `retrieve()` mit gemocktem Reranker,
+         Fallback-Pfad; Quick-Pfad-Tests unverändert grün.
+      7. Doku: `docs/konfiguration.md` (neue Settings);
+         `app_version`-Bump gemäß Konvention vor dem nächsten Eval-Lauf.
+
+      Festgezurrte Entscheidungen (04.12.): Trimm statt Markieren,
+      direkter Fallback ohne LLM-Call, DM-Features identisch Quick-Pfad,
+      Honesty-Anweisung im System-Prompt. **Ausdrücklich nicht Teil der
+      Todos:** Tuning/Evaluierung der Chat-Thresholds und der LLM-Antworten
+      — dazu genügt der Scope-Hinweis in `docs/evaluation.md` (generativer
+      Pfad ist nicht getunt/evaluiert, muss es vor Produktivgang werden).
+
 - [ ] **Quelle v3 + Golden v2: manuelle Durchsicht** —
       `data/DB-Input/Tabelle_Chatbotfragen_v3.csv` (63 Einträge:
       A-Cluster-Merges 21+24a+43+47a / 23+47b, Split 24b „Wer muss das

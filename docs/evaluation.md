@@ -10,9 +10,15 @@ Konversationshistorie. Diese Schicht ist für alle Endpunkte identisch
 das generative Modell), daher gelten die Qualitäts-KPIs für beide Pfade.
 **Nicht** evaluiert wird bislang die Generierung selbst: ob das LLM (z. B.
 gemma) dem Retrieval-Kontext treu bleibt (Faithfulness), halluziniert oder
-die FAQ-Antwort verwässert. Sobald der generative Pfad produktiv genutzt
-wird, muss dafür ein eigener Eval-Arm gebaut werden (z. B. LLM-as-judge über
-die generierten Antworten). Latenz wird je Endpunkt im Loadtest getrennt
+die FAQ-Antwort verwässert. Auch der generative Pfad selbst (Reranker +
+Kontext-Gate) ist **nicht getunt und nicht evaluiert**: dessen Thresholds
+(`RAG_CHAT_MIN_SCORE`/`RAG_CHAT_MIN_GAP`) tragen bis auf weiteres nur
+konservative Platzhalter-Defaults und die Bewertung der bereitgestellten
+Daten und der LLM-Antworten (Kontext-Hit-Rate, Antwortkorrektheit,
+No-Answer-Ehrlichkeit) ist offen. Beides muss gebaut und durchgeführt
+werden, bevor der generative Pfad in den Produktivbetrieb aufgenommen
+wird (eigener Eval-Arm, z. B. LLM-as-judge über die generierten
+Antworten). Latenz wird je Endpunkt im Loadtest getrennt
 gemessen (siehe Latenz-Signatur/KPI-Assoziation unten).
 
 ## Voraussetzungen und Eingaben
