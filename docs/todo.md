@@ -207,6 +207,19 @@ planen (wo nötig als eigener Eval-Strang, siehe §2a).
         muss auch auf Historien-Inhalte laufen, nicht nur auf die neue Message
       - Mechanisch klein: Konversations-ID ist vorhanden, begrenztes
         `dict[conversation_id -> turns]` + `NUMBER_OF_TURNS` aus der Konfig
+      - Quick-Pfad bleibt bewusst historielos (`QuickChatService` hat gar
+        kein Repository): wäre Historie dort je gewünscht, käme nur
+        Query-Erweiterung infrage (letzte User-Frage vor dem Embedding
+        anhängen — kein LLM-Call); das wäre ein eigener Eval-Strang mit
+        Cache-Hard-Signal und lohnt erst bei beobachteten Folgefragen
+      - Re-Check gespeicherter Historien-Nachrichten beim Lesen ist NICHT
+        nötig (Invarianten: Inhalte sind either vorm Schreiben durch den
+        Query-Vorfilter gegangen oder app-generiert); Re-Check nur, wenn
+        künftig Inhalte aus anderen Quellen ins Repository kommen
+      - Fix (04.12.): `truncate(max_turns=0)` war ein No-Op
+        (`messages[-0:]` = ganze Liste) — die Historie wuchs bei
+        `NUMBER_OF_TURNS=0` unbegrenzt im RAM und floss komplett in den
+        generativen Prompt; jetzt wird bei 0 die Historie verworfen
       - Live-Test danach: bestehende Fake-Kanal-E2E erweitern + Teams-Playground
       - Datenschutz-Abstimmung (Beauftragte/r) VOR der Umsetzung
 - [ ] **Datei-/Anhangs-Transport über Teams** — nur bei benanntem
