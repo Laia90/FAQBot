@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     # Version macht Läufe fälschlich vergleichbar. Der code_digest in der DB
     # warnt zusätzlich, wenn der Quellcode sich bei gleicher Version geändert
     # hat.
-    app_version: str = "0.3.0"
+    app_version: str = "0.3.1"
 
     # Rollenbasierte Authentifizierung. Backend: off (Dev/Eval-Bypass, volle
     # Rollen) | mock (X-Mock-Identity-Header, Tests) | oidc (Microsoft Entra,
