@@ -4,7 +4,9 @@ Stand: 2026-12-03. Kurzfristige Arbeitspakete und mittlere Roadmap-Items
 (Teams, Auth, Golden-Dataset-Automatisierung) in einem Dokument; ausstehende
 Punkte aus der laufenden Session oben, Roadmap unten. Geplante/bewertete
 Eval-Läufe leben in `docs/eval-runs.md` — dieses Dokument verweist nur
-dorthin, statt eigene Run-Pläne zu duplizieren.
+dorthin, statt eigene Run-Pläne zu duplizieren. §4 listet die rein externen
+Abschluss-Schritte nach Go (je Schritt: welcher Live-Test danach läuft),
+§5 die Punkte, die an Entscheidungen (u. a. Datenschutz) hängen.
 
 ---
 
@@ -327,6 +329,99 @@ als lokaler Teams-Ersatz, Umsetzung nach Go-Ahead). Kurzliste:
 - [ ] Packaged-Seed-DB aktuell halten: Seed-Lauf (R3.1-Konfig auf der
       Demo-KB) bei jedem Paket-Bau neu erzeugen, damit Dashboard-Startwert
       und Code-Stand synchron bleiben
+
+---
+
+## 4. Rein Externes — Abschluss-Phase nach Go
+
+Alles hier ist code-seitig vorbereitet und getestet; es bleibt nur die
+externe Einrichtung (IT/Tenant/Hosting) plus Konfiguration in der `.env`.
+Reihenfolge unten = sinnvolle Abarbeitung: Proxy zuerst (Auth und Teams
+laufen danach über https), dann Auth, dann Teams. **Keiner dieser Schritte
+braucht Code-Änderungen — nur Setup + `.env`.** Nach jedem Schritt der
+dazugehörige Live-Test gegen die laufende Produktiv-Umgebung.
+
+- [ ] **1. Hosting + Reverse Proxy mit HTTPS** (IT: Server in der Firma,
+      Proxy davor; App nur vom Proxy erreichbar — Bind `127.0.0.1` oder
+      Firewall). `.env`: `TRUST_PROXY_HEADERS=True`, `ENFORCE_HTTPS=True`
+      (Details: `docs/konfiguration.md`, Reverse Proxy / HTTPS).
+      Danach: `set HTTPS_INTEGRATION=1 && python -m pytest
+      tests/Integration/test_https_live.py` — prüft echten 301-Redirect,
+      HSTS-Header und Secure-Flag des Session-Cookies.
+- [ ] **2. Entra-App-Registrierung + Auth-Produktivgang** (IT: App-
+      Registrierung mit Redirect-URI auf `/auth/callback` beantragen).
+      `.env`: `AUTH_SESSION_SECRET` setzen, `AUTH_BACKEND=oidc`,
+      `AZURE_TENANT_ID`/`AZURE_CLIENT_ID`/`AZURE_CLIENT_SECRET`/
+      `AZURE_REDIRECT_URI` füllen.
+      Danach: `python -m pytest tests/Integration/test_auth_oidc_entra.py`
+      — echter JWKS-Fetch, Authorize-URL aus echter Konfig, optional
+      voller Portal-Login via `FAQBOT_OIDC_TEST_CODE` (Ablauf im
+      Test-Docstring).
+- [ ] **3. Teams-Anbindung Phase D** (parallel zur Registrierung
+      beantragen: Azure Bot Service, App-ID/Secret bzw. Managed Identity,
+      Teams-Kanal aktivieren; Messaging-Endpoint zeigt auf den Server
+      aus Schritt 1). `.env`: `TEAMS_BOT_AUTH=required` +
+      `TEAMS_MICROSOFT_APP_ID`; Rollen-Mapping `from.aadObjectId` →
+      App-Rollen klären (Plan: `docs/teams-anbindung-plan.md`, Phase D).
+      Danach: `set TEAMS_INTEGRATION=1 && python -m pytest
+      tests/Integration/test_teams_live.py` — Connector-Versand an echte
+      `serviceUrl`, msteams-Payloads (Mention, Tenant-/AAD-IDs) und
+      MSA-Token-Validierung am Endpoint (`TEAMS_TEST_TOKEN` setzen).
+- [ ] **4. Load-/Retry-Verhalten des echten Kanals** — erst nach Schritt 3
+      messbar: Rate-Limits/Retries des Teams-Kanals im Load-Profiler
+      mittesten (Latenzreferenz bleibt R4.1 aus dem HTTP-Loadtest; die
+      Latenz-Signatur stellt sicher, dass nur latenzrelevante Änderungen
+      einen neuen Loadtest nötig machen).
+- [ ] **5. Security-Review mit der IT** — sobald Schritte 1–3 stehen:
+      gemeinsame Review von Proxy-Konfig, Auth-Backend, Teams-Kanal und
+      den getroffenen Datenschutz-Entscheidungen (§5).
+
+---
+
+## 5. Entscheidungsabhängige Punkte
+
+Nicht blockiert durch Technik, sondern durch Entscheidungen — teils
+Datenschutz, teils Architektur/Produkt. Erst nach Entscheidung Umsetzung
+planen (wo nötig als eigener Eval-Strang, siehe §2a).
+
+- [ ] **Produktiver `QUERY_LOGGING`-Modus** — Datenschutz-Entscheidung:
+      `off` (Datenschutz-Default, nichts wird gespeichert) | `suspicious`
+      (nur vom Vorfilter markierte Queries mit Reason-Codes) | `on` (alle
+      Queries, nur für organisierte Tester-Sessions). Technisch fertig
+      (`app/security/query_logging.py`); es fehlt nur die Regelung, welcher
+      Modus produktiv gilt — mit Datenschutz/IT festlegen und im
+      IT-Betriebs-Dokument verankern.
+- [ ] **Konversationshistorie über Teams** (`NUMBER_OF_TURNS=0` heute) —
+      bewusst zurückgestellt, weil die spekulative Antwort vergessen geht:
+      Datenschutz vor Technik. Bei Entscheidung für Historie:
+      - Retention/TTL festlegen und Löschregel dokumentieren (heute speichert
+        die App gar nichts zwischen Requests — der privacy-freundliche
+        Default, der damit aufgegeben wird)
+      - Datenminimierung: möglichst Entry-IDs + Bestätigungen statt roher
+        Fragetexte; roher Text nur mit Opt-in je Konversation
+      - Recht auf Löschung: Delete-Pfad je Teams `from.id`/Konversations-ID
+      - Injection-Fläche: Historie fließt in DM-Prompts → Query-Vorfilter
+        muss auch auf Historien-Inhalte laufen, nicht nur auf die neue Message
+      - Mechanisch klein: Konversations-ID ist vorhanden, begrenztes
+        `dict[conversation_id -> turns]` + `NUMBER_OF_TURNS` aus der Konfig
+      - Live-Test danach: bestehende Fake-Kanal-E2E erweitern + Teams-Playground
+      - Datenschutz-Abstimmung (Beauftragte/r) VOR der Umsetzung
+- [ ] **Datei-/Anhangs-Transport über Teams** — nur bei benanntem
+      Anwendungsfall (aktuelle Antworten passen in Adaptive Cards, einfache
+      FAQ); sonst kein Bedarf (Plan: `docs/teams-anbindung-plan.md`,
+      Offene Punkte).
+- [ ] **Hosting-Weg für den Service** — Firmenserver (dort auch Ollama)
+      vs. Azure-näheres Setup; ist Teil des Teams-Phase-D-Go-aheads und
+      betrifft Betrieb/Backup (mit IT klären, Fließtext in
+      `docs/teams-anbindung-plan.md`, Phase D.1).
+- [ ] **Feature-Konzept Intent-Regex vs. Centroid-Facetten** — ob/von wann
+      ein Konzept das andere ersetzt; nur relevant, wenn R7.1 als
+      Sieger-Setup steht und die Latenz-/Wartungsfrage neu aufgeht
+      (Details: §1, Codebase-Review).
+- [ ] **Pipeline-Verbesserungen nach Sieger-Setup** — BM25/hybrides
+      Retrieval, Query-Rewriting/HyDE, Cross-Encoder, Mehrdeutigkeits-
+      Retrieval: jeder Punkt ein eigener Eval-Strang mit Cache-Hard-Signal,
+      Reihenfolge noch offen (§2a).
 
 ---
 
