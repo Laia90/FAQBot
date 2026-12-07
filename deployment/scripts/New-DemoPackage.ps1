@@ -20,11 +20,13 @@ $KpiMetricsSourceDir = Join-Path $RepositoryParent 'eval\output\KPIs'
 # ============================================
 # SEED-RUN-DB DEFINITION (Dashboard-Startwert)
 # ============================================
-# Die mitgelieferte runs.db entsteht aus einem Seed-Eval-Lauf (R3.1-Konfig
-# auf der Demo-KB) und enthaelt auch das Cache-Archiv — die separate
-# Cache-Datei wird bewusst NICHT mitgeliefert (eval_lib stellt sie aus der
-# DB wieder her). ACHTUNG: bei Neuinstallation startet die DB vom Seed-Stand;
-# eigene Lauf-Historie wird nicht uebernommen (siehe demo/README.md).
+# Die mitgelieferte runs.seed.db entsteht aus einem Seed-Eval-Lauf
+# (R3.1-Konfig auf der Demo-KB) und enthaelt auch das Cache-Archiv — die
+# separate Cache-Datei wird bewusst NICHT mitgeliefert (eval_lib stellt sie
+# aus der DB wieder her). Bewusst als runs.seed.db (nicht runs.db)
+# ausgeliefert: setup uebernimmt sie nur, wenn lokal noch keine runs.db
+# existiert — ein Entpacken des Pakets ueber eine bestehende Installation
+# behaelt damit die lokale Lauf-Historie (Update statt Neuinstallation).
 $SeedRunsDbSource = Join-Path $RepositoryParent 'eval\output\demo-seed\runs.db'
 $GoldenDatasetSource = Join-Path $RepositoryParent 'eval\data\golden_dataset.csv'
 
@@ -119,7 +121,7 @@ function New-PackageForTarget {
         New-Item -ItemType Directory -Path (Split-Path $GoldenDatasetDest -Parent) -Force | Out-Null
         Copy-Item -LiteralPath $GoldenDatasetSource -Destination $GoldenDatasetDest
 
-        $SeedRunsDbDest = Join-Path $StageDirectory 'eval\output\runs.db'
+        $SeedRunsDbDest = Join-Path $StageDirectory 'eval\output\runs.seed.db'
         if (Test-Path -LiteralPath $SeedRunsDbSource) {
             New-Item -ItemType Directory -Path (Split-Path $SeedRunsDbDest -Parent) -Force | Out-Null
             Copy-Item -LiteralPath $SeedRunsDbSource -Destination $SeedRunsDbDest
@@ -142,6 +144,14 @@ function New-PackageForTarget {
             }
             Copy-Item -LiteralPath $Source -Destination (Join-Path $StageDirectory $RelativePath)
         }
+
+        # Installations-/Update-Statuspruefung (Update statt Neuinstallation):
+        # liegt im Paket-Root, die Setup-Skripte rufen sie dort auf.
+        $InstallStateSource = Join-Path $RepositoryRoot 'deployment\tools\install_state.py'
+        if (-not (Test-Path -LiteralPath $InstallStateSource)) {
+            throw "Required release input is missing: deployment\tools\install_state.py"
+        }
+        Copy-Item -LiteralPath $InstallStateSource -Destination (Join-Path $StageDirectory 'install_state.py')
 
         $PackageData = Join-Path $StageDirectory 'data'
         New-Item -ItemType Directory -Path $PackageData -Force | Out-Null

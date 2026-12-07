@@ -1,5 +1,9 @@
 # Entwicklung und Tests
 
+Für Paketbau, Demo-Installation, Update und Seed-DB siehe die dedizierte
+[Deployment-Anleitung](deployment-anleitung.md); hier steht die tägliche
+Entwicklungsumgebung.
+
 ## Arbeitsumgebung
 
 Das Git-Repository ist `code`. Verwende Python 3.14 und führe Befehle aus dem Repository-Stamm aus, damit `.env` und relative Datenpfade erwartungsgemäß geladen werden.

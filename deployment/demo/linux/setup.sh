@@ -57,6 +57,28 @@ fi
 mkdir -p data
 
 # ----------------------------------------
+# Update statt Neuinstallation: Seed-Run-DB nur uebernehmen, wenn lokal
+# noch keine runs.db existiert; danach den Installationsstand pruefen
+# (Run-DB-Schema migrieren, Chroma-Index gegen die Quelle).
+# ----------------------------------------
+if [ ! -f eval/output/runs.db ] && [ -f eval/output/runs.seed.db ]; then
+  mkdir -p eval/output
+  cp eval/output/runs.seed.db eval/output/runs.db
+  echo "Seed-Run-DB uebernommen: eval/output/runs.seed.db -> eval/output/runs.db"
+fi
+
+STATE_EXIT=0
+"$PYTHON" install_state.py || STATE_EXIT=$?
+if [ "$STATE_EXIT" -eq 3 ]; then
+  echo "Die vorhandene eval/output/runs.db hat ein neueres Schema als dieses Paket." >&2
+  echo "Bitte das Paket in einer Version verwenden, die dieses Schema kennt (Downgrade wird nicht unterstuetzt)." >&2
+  exit 1
+fi
+if [ "$STATE_EXIT" -eq 2 ]; then
+  echo "Hinweis: Chroma-Index nicht aktuell. Nach dem Setup (mit laufendem Ollama) --initialize-faq ausfuehren — der Import ist inkrementell."
+fi
+
+# ----------------------------------------
 # Ollama
 # ----------------------------------------
 OLLAMA_PATH=""

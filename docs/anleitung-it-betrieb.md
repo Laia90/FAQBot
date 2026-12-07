@@ -6,7 +6,8 @@ IT-Sicht: Einrichtung, laufenden Betrieb, Updates der Wissensbasis
 siehe [FAQ-Pflege-Anleitung](faq-pflege-anleitung.md); für
 Qualitätsarbeit siehe [Qualität verbessern](anleitung-qualitaet.md).
 Tiefen-Details: [Betrieb](betrieb.md), [Konfiguration](konfiguration.md),
-[FAQ-Wissensbasis](wissensbasis.md).
+[FAQ-Wissensbasis](wissensbasis.md). Paketbau, Demo-Installation und
+Updates einer Installation: [Deployment-Anleitung](deployment-anleitung.md).
 
 ## 1. Einrichtung (einmalig)
 

@@ -39,8 +39,15 @@ endpoints = {
              "stream": f"{base_url}/chat/stream"
              }
 
-def load_workload_cases(path: Path = WORKLOAD_FILE) -> list[dict[str, str]]:
-    """Load endpoint-independent messages and labels from the workload CSV."""
+def load_workload_cases(path: Path | None = None) -> list[dict[str, str]]:
+    """Load endpoint-independent messages and labels from the workload CSV.
+
+    Der Pfad ist per Env ``LOADTEST_WORKLOAD_FILE`` übersteuerbar (z. B.
+    für Seed-Builds außerhalb des Development-Stands).
+    """
+    path = path or Path(
+        os.environ.get("LOADTEST_WORKLOAD_FILE") or WORKLOAD_FILE
+    )
     with path.open("r", encoding="utf-8", newline="") as file:
         reader = csv.DictReader(file)
         required_columns = {"case_id", "category", "message"}

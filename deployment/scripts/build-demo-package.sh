@@ -117,6 +117,13 @@ for rel in ('requirements.txt', 'content_config.yaml', '.env.example'):
         sys.exit(f"Required release input is missing: {rel}")
     shutil.copy2(src, os.path.join(stage, rel))
 
+# Installations-/Update-Statuspruefung (Update statt Neuinstallation):
+# liegt im Paket-Root, die Setup-Skripte rufen sie dort auf.
+install_state_src = os.path.join(repo_root, 'deployment', 'tools', 'install_state.py')
+if not os.path.isfile(install_state_src):
+    sys.exit("Required release input is missing: deployment/tools/install_state.py")
+shutil.copy2(install_state_src, os.path.join(stage, 'install_state.py'))
+
 os.makedirs(os.path.join(stage, 'data'), exist_ok=True)
 PYEOF
 
@@ -147,9 +154,12 @@ PYEOF
   cp "$GOLDEN_DATASET_SOURCE" "$stage_dir/eval/data/golden_dataset.csv"
 
   if [ -f "$SEED_RUNS_DB_SOURCE" ]; then
+    # Bewusst als runs.seed.db (nicht runs.db): setup uebernimmt sie nur,
+    # wenn lokal noch keine runs.db existiert — Entpacken ueber eine
+    # bestehende Installation behaelt die lokale Lauf-Historie.
     mkdir -p "$stage_dir/eval/output"
-    cp "$SEED_RUNS_DB_SOURCE" "$stage_dir/eval/output/runs.db"
-    echo "Seed-Run-DB kopiert: $SEED_RUNS_DB_SOURCE -> $stage_dir/eval/output/runs.db"
+    cp "$SEED_RUNS_DB_SOURCE" "$stage_dir/eval/output/runs.seed.db"
+    echo "Seed-Run-DB kopiert: $SEED_RUNS_DB_SOURCE -> $stage_dir/eval/output/runs.seed.db"
   else
     echo "WARNUNG: Seed-Run-DB nicht gefunden: $SEED_RUNS_DB_SOURCE" >&2
     echo "WARNUNG: Paket wird ohne Dashboard-Startwert ausgeliefert (DB entsteht beim ersten Eval-Lauf)." >&2

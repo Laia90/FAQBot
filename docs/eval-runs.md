@@ -29,6 +29,25 @@ fp 4, keine DM-Kosten; R3.1: fp 3, kein laya-Call). **DM/laya ist entwertet**
 (alle DM-Arme unter Baseline). R4.3 bestätigte seed-Stabilität, R5.1 ist
 getilgt (Thresholds kommen aus dem Tuning-Finalize).
 
+**Entscheidung (04.12.): R3.1 ist vorerst der Gewinner** — und steht so in
+der `.env` (Tuning `56a1897e`, inkl. `DECISION_MODEL_WEIGHTS=[0,0,0,0]`).
+Gründe:
+
+- **Qualität gleichauf mit dem besten Arm**: R3.1 = R7.0 = 0.9363 auf dem
+  alten Golden-Set; kein anderes Setup trägt messbar mehr.
+- **Latenz-Dominanz** (R4.1-Matrix): R3.1 läuft bei ~1,0 s Median —
+  Zentroiden sind latenzfrei, während R7.0/R7.1 für denselben f05-Wert
+  ~10 s Median / ~15 s p95 zahlen (4 Extra-Query-Embeddings je Request).
+- **fp 3 statt 4** gegen R7.0 bei identischer Coverage.
+- **DM entwertet**: alle DM-Arme unter Baseline — der DM-Call kauft nichts
+  und kostet ~250 ms; deshalb bewusst 0-Gewichte (kein laya-Call).
+- R7.x bleibt nicht tot: die Instruktions-Features könnten nach KB-Fein-
+  arbeit oder auf anderem Dataset wieder differenzieren; und die
+  **R9-Recommendation (f05_at_rec 0.9497, ebenfalls DM=0)** löst R3.1 ab,
+  sobald die Produktiv-Quelle auf v3 umgestellt wird — ihre Thresholds
+  passen nur zur v3-Collection, daher laufen wir bis dahin bewusst auf
+  R3.1.
+
 ### Offene Fragestellung: fp=0 / wrong=0
 
 Für einen FAQ-Bot wiegen FP/wrong schwerer als FN; als hartes Ziel (fp=0,
@@ -145,12 +164,55 @@ Golden-Staleness kann FPs erklären, aber nicht rechtfertigen (siehe R8).
     5 fp + 2 wrong) wäre legitim, wenn „lieber häufiger antworten" gewollt
     ist — Abwägung, kein Bug.
 
-### R4.1 — Loadtest-Matrix auf der Sieger-Config
+### R4.1 — Loadtest-Matrix auf der Sieger-Config — ABGESCHLOSSEN (04.12.)
 
-- **Ziel**: Latenzbilanz R7.0 vs. R3.1 vs. R4.2-Setup (Fallback-Latenzfrage).
-- **Setup**: 30 min je Arm wie gehabt; Latenz-Signatur/KPI-Assoziation
-  (`aac99ed`) stellt sicher, dass Loadtests nur bei latenzrelevanter
-  Änderung nötig sind.
+- **Ziel**: Latenzbilanz der Feature-Arme auf `/chat/quick` — was kostet
+  der Qualitätsgewinn von R7.0/R7.1 an Antwortzeit?
+- **Setup**: 5 Arme sequenziell im Hintergrund, je **220 Requests**
+  (22 Workload-Cases × 10 Wiederholungen, Thread-Stufe 4):
+  BASELINE (Profil `evaluation/profiles/BASELINE.env`, alle Gewichte 0),
+  R3.1 (Zentroiden), R7.0 (Instruktions-Features), R7.1 (Instruktion ×
+  Zentroiden), DM-aktiv (`.env`-Stand ≈ R3.1 + DM, Produktiv-Konfig).
+  Version bewusst **0.3.0** (Quick-Pfad unverändert → Join mit den
+  0.3.0-Quality-Runs). Arme 1–3 liefen vor dem Looper-Readback-Fix und
+  sind CSV-basiert; Arme 4–5 landen zusätzlich je 220 Request-Zeilen in
+  der Run-DB (Schema 4, `status='done'`). Generativ-Pfad bewusst nicht
+  in der Matrix (erst mit 0.3.1).
+- **Ergebnis** (Median / p95 / max je Arm, alle 200 OK):
+
+  | Arm | Median | p95 | max |
+  |---|---|---|---|
+  | BASELINE | 1.060 ms | 1.996 ms | 2.834 ms |
+  | R3.1 | 1.027 ms | 1.852 ms | 2.140 ms |
+  | R7.0 | 9.844 ms | 14.525 ms | 1.381.177 ms* |
+  | R7.1 | 10.370 ms | 15.846 ms | 18.325 ms |
+  | DM-aktiv (.env-Stand) | 1.306 ms | 2.671 ms | 8.623 ms |
+
+  \* Extrem-Ausreißer LOAD-006 (23 min, 200 OK, kein Fehler) — vermutlich
+  Ollama-Reload/Systemstall während des Laufs; Median/p95 sind robust.
+
+- **Lesart**:
+  - **Zentroiden sind latenzfrei** (R3.1 ≈ Baseline, sogar minimal
+    schneller im p95).
+  - **Instruktions-Features sind der Latenz-Hebel**: R7.0/R7.1 kosten
+    ~9–10 s Median / ~15 s p95 — die 4 zusätzlichen Query-Embedding-Calls
+    je Request dominieren alles. Per-Case-Spread R7.1: 8,6–16,7 s Median
+    (langsamste: LOAD-019/020/014 — lange Ausschreibungs-Fragen).
+  - **DM ist billig**: der `.env`-Arm liegt bei ~1,3 s Median (+~250 ms
+    gegen Baseline) — der Reranker-DM-Call mit laya:322m ist kein
+    Latenzargument.
+- **Fazit / Konsequenz**: Der Qualitätsstand der Produktiv-Konfiguration
+  ist latenzmäßig komfortabel (R3.1, ~1,0 s Median; der fünfte Arm war
+  noch der alte `.env`-Stand mit DM und lag bei ~1,3 s). R7.1 als
+  Sieger-Setup qualitativ (f05 0,9363 auf alter KB) müsste ~10 s
+  Median / ~16 s p95 kaufen — für Teams-Interaktivität Grenzwertig.
+  Vor einem R7.x-Produktivgang entweder die Instruktions-Embeddings
+  cachen (Frage-Formen wiederholen sich im Betrieb) oder die Feature-
+  Anzahl reduzieren; beides wäre ein eigener Eval-Strang. → ist als
+  Abwägung mit §3.0 (Pipeline-Verbesserungen) verknüpft.
+- **Nacharbeit**: die drei Arme vor dem Fix stehen in der Run-DB noch
+  auf `status='running'` (historischer Looper-Bug) → nachträglich auf
+  `done` setzen (todo §1).
 
 ### R5.2 / R5.3 — Health-Check-Realtest & Fingerprint-Abgleich
 

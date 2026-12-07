@@ -48,6 +48,27 @@ try {
 
     New-Item -ItemType Directory -Path '.\data' -Force | Out-Null
 
+    # -----------------------------------------------
+    # Update statt Neuinstallation: Seed-Run-DB nur uebernehmen, wenn
+    # lokal noch keine runs.db existiert; danach den Installationsstand
+    # pruefen (Run-DB-Schema migrieren, Chroma-Index gegen die Quelle).
+    # -----------------------------------------------
+    if (-not (Test-Path 'eval\output\runs.db') -and (Test-Path 'eval\output\runs.seed.db')) {
+        New-Item -ItemType Directory -Path 'eval\output' -Force | Out-Null
+        Copy-Item 'eval\output\runs.seed.db' 'eval\output\runs.db'
+        Write-Host 'Seed-Run-DB uebernommen: eval/output/runs.seed.db -> eval/output/runs.db'
+    }
+
+    $StateOutput = & $Python install_state.py 2>&1
+    $StateExit = $LASTEXITCODE
+    $StateOutput | ForEach-Object { Write-Host $_ }
+    if ($StateExit -eq 3) {
+        throw 'Die vorhandene eval/output/runs.db hat ein neueres Schema als dieses Paket. Bitte das Paket in einer Version verwenden, die dieses Schema kennt (Downgrade wird nicht unterstuetzt).'
+    }
+    if ($StateExit -eq 2) {
+        Write-Host 'Hinweis: Chroma-Index nicht aktuell. Nach dem Setup (mit laufendem Ollama) -InitializeFaq ausfuehren — der Import ist inkrementell.'
+    }
+
     $OllamaCommand = Get-Command ollama -ErrorAction SilentlyContinue
     $OllamaPath = if ($OllamaCommand) { $OllamaCommand.Source } else { $null }
     if ($InstallOllama -and -not $OllamaPath) {

@@ -13,24 +13,18 @@ als Teil von §4 Schritt 1 geklärt.
 
 ## 1. Kurzfristig (laufende Session)
 
-- [ ] **R4.1 — Latenzmatrix** läuft (04.12., sequenziell im Hintergrund):
-      Arme BASELINE (neues Profil `evaluation/profiles/BASELINE.env`, alle
-      Feature-Gewichte 0), R3.1, R7.0, R7.1, DM-aktiv (`.env`-Stand, ohne
-      Profil). Version bewusst **0.3.0** (Quick-Pfad unverändert → Join mit
-      den 0.3.0-Quality-Runs; code_digest-Warnung bei gleicher Version ist
-      dokumentiert akzeptiert). Der Looper schreibt die Profiler-CSVs mit
-      Run-ID im Dateinamen (`load-test-quick-<run_id>.csv`) — kollisionsfrei,
-      kein Umbenennen nötig. Messzeilen landen zusätzlich je `run_id` in der
-      Run-DB (mit Schema-4-Fix, siehe Archiv 04.12.) — die Arme vor dem Fix
-      (BASELINE, R3.1, R7.0 — Looper-Prozesse mit altem Code) sind nur
-      CSV-basiert, ab R7.1 auch in der DB.
-      Die `--mode latency`-KPI-Artefakte je Arm paaren die neuesten
-      Quality-/Loadtest-CSVs ohne inhaltlichen Bezug — nur die Run-DB- und
-      CSV-Auswertung zählt. Vorläufiges Signal: Instruktions-Features sind
-      der Latenz-Hebel (R7.0 ~9 s vs. ~1 s Baseline — 4 Extra-Embedding-Calls
-      je Request); Details mit der Auswertung in [Eval-Runs](eval-runs.md).
-      Generativ-Pfad (`/chat`, `/chat/stream`) bewusst NICHT in dieser
-      Matrix — dafür erst mit Bump auf 0.3.1 messen.
+- [ ] **R4.1 — Latenzmatrix** abgeschlossen (04.12., Ergebnis-Karte in
+      [Eval-Runs](eval-runs.md)): Zentroiden latenzfrei (R3.1 ≈ Baseline,
+      ~1 s Median), Instruktions-Features sind der Latenz-Hebel (~10 s
+      Median / ~15 s p95 — 4 Extra-Embedding-Calls je Request), DM billig
+      (+~250 ms). **Entscheidung: R3.1 ist vorerst Produktiv-Stand** —
+      die `.env` wurde auf den R3.1-Exact-Stand gesetzt (Tuning `56a1897e`,
+      DM-Gewichte 0, kein laya-Call); Gründe in der R4.1-Run-Card bzw.
+      unter der Bestands-Tabelle in [Eval-Runs](eval-runs.md). Beim
+      nächsten Tuning-/Eval-Lauf vorher MINOR-Bump auf 0.3.1. Offen als
+      Nacharbeit: die drei vor dem Looper-Fix gelaufenen Arme
+      (Runs `ac547f78`/`7298ea87`/`02cc28d7`) in der Run-DB noch auf
+      `status='running'` → nachträglich auf `done` setzen.
 
 - [ ] **Feature-Konzept Intent-Regex vs. Centroid-Facetten** — ob/von wann
       ein Konzept das andere ersetzt; nur relevant, wenn R7.1 als
@@ -107,22 +101,31 @@ Retrieval/Reranking ist ein eigener Eval-Strang mit Cache-Hard-Signal.
       Golden-Set-Wechsel ist `--refresh-cache` Pflicht (steht so im
       Tuning-README, aber an der Stelle nochmal hervorheben)
 
-### 3.3 Demo-Deployment — Upgrade auf „Update statt Ersetzen"
+### 3.3 Demo-Deployment
 
-- [ ] **Installations-Upgrade statt Neuinstallation** — das Demo-Paket
-      (`deployment/scripts/New-DemoPackage.ps1`) liefert derzeit eine
-      frische Umgebung; eine Neuinstallation startet die Eval-DB von 0
-      (vermerkt im Demo-README). Langfristig: Setup so erweitern, dass ein
-      Update über eine bestehende Installation möglich ist —
-      - existierende `runs.db` übernehmen, wenn `schema_version` +
-        `alembic_version` zur mitgelieferten Code-Version passen
-      - bei Schema-Differenz Migration anstoßen (Alembic-Migrationskette
-        der Run-DB nutzen), statt DB zu verwerfen
-      - gleiches für Chroma-Index/Zentroiden: Rebuild nur bei
-        Fingerprint-/Schema-Änderung, nicht pauschal
+- [ ] **Fortschrittsbalken im Setup** — die länger laufenden Teile der
+      Setup-Skripte (pip install, FAQ-Indexierung, eigener Eval-Lauf,
+      Modell-Downloads) zeigen bisher nur Textausgabe; einen
+      Fortschritts-/Statusbalken ergänzen (wo die Quelle keinen liefert,
+      mindestens Spinnder/„läuft noch“-Markierung mit bislang verstrichener
+      Zeit). Gilt für windows/setup.ps1 und linux/setup.sh.
+- [ ] **Build-SeedDb: Loadtest-CSVs landen im Repo** — der Looper schreibt
+      die Profiler-CSVs nach `eval/output/Loadtest` (fix, kein Env-Override);
+      bei Seed-Builds mit `-WithLoadtest` landen sie damit im Development-
+      Verzeichnis. Harmlos (Run-Daten stehen in der Seed-DB), ggf.
+      `EVAL_OUTPUT`-Override nachrüsten. Ein echtes Re-Factoring: beim
+      nächsten Seed-Built prüfen, ob der config_hash des Seed-Laufs zur
+      Paket-.env passt (Referenz-Konfig ist `.env.example` — sollte stimmen,
+      aber beim ersten echten Lauf verifizieren).
 - [ ] Packaged-Seed-DB aktuell halten: Seed-Lauf (R3.1-Konfig auf der
       Demo-KB) bei jedem Paket-Bau neu erzeugen, damit Dashboard-Startwert
-      und Code-Stand synchron bleiben
+      und Code-Stand synchron bleiben. (Stand 04.12.: die vorhandene
+      Seed-DB ist auf dem gewollten Stand — ursprüngliche Quelldatei,
+      Sicherheitsfilter aktiv. Neu bauen jetzt über
+      `deployment/scripts/Build-SeedDb.ps1` bzw. `build-seed-db.sh`:
+      Parameter für Quelldatei, Golden-Set, Loadtest-Workload, Profil +
+      `-ConfigFile` (Default `.env.example`) — Ergebnis landet als
+      `runs.db.candidate`, die bestehende Seed-DB wird nicht angefasst.)
 
 ---
 
@@ -232,6 +235,32 @@ planen (wo nötig als eigener Eval-Strang, siehe §3.0).
 ## Archiv / erledigt
 
 ### 04.12.2026
+
+- [x] **Deployment-Anleitung + Seed-Build-Skripte** — neue
+      `docs/deployment-anleitung.md` (Paketbau, Installation, Update,
+      Seed-Neubau, Pfade, deployment-nahe Tests), Querverweise aus
+      `entwicklung-und-tests.md` und `anleitung-it-betrieb.md`. Neu
+      `deployment/scripts/build-seed-db.sh` als Bash-Pendant zu
+      `Build-SeedDb.ps1` (Dry-Runs + Exists-Guard verifiziert);
+      `LOADTEST_WORKLOAD_FILE`-Override im request_looper verifiziert.
+
+- [x] **Demo-Deployment: Update statt Neuinstallation** — das Paket
+      liefert die Seed-Run-DB als `eval/output/runs.seed.db` (nicht mehr
+      als `runs.db`): Entpacken über eine bestehende Installation erhält
+      die lokale Lauf-Historie, das Setup übernimmt den Seed nur bei
+      fehlender DB. Neu `deployment/tools/install_state.py` (vom Packager
+      in den Paket-Root kopiert, von beiden Setup-Skripten ausgeführt):
+      prüft das Run-DB-Schema (älter → automatische idempotente Migration
+      beim Öffnen; NEUER → Abbruch, Downgrade nicht unterstützt) und den
+      Chroma-Stand (`faq_source_fingerprint` gegen die aktuelle
+      FAQ-Quelle; Abweichung → Hinweis auf inkrementellen Import).
+      Kein pauschaler Rebuild mehr. Ein detailierender Befund: Chroma
+      meldet `hnsw:space` über `collection.metadata` nicht zurück — der
+      Space-Check ist daher bewusst nur ein Signal bei explizit
+      abweichendem Wert; Modell-/Space-Wechsel laufen konventionsmäßig
+      über den Collection-Namen. Tests: `test_install_state.py` (9),
+      Smoke gegen Repo-Layout (exit 0, Fingerprint-Match).
+      Doku: Demo-README (Abschnitt „Update statt Neuinstallation").
 
 - [x] **Run-DB Schema 4 + Looper-Readback-Fix**: `loadtest_requests` um
       `case_id`, `endpoint`, `error_type` erweitert (Schema-Bump 3 → 4,

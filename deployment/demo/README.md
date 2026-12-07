@@ -83,6 +83,15 @@ bash start.sh
 
 ## Dashboard und Eval-Run-DB
 
-Das Paket liefert eine vorgebaute Eval-Run-DB mit (`eval/output/runs.db`) — ein Seed-Evaluationslauf, damit das Dashboard ab dem ersten Start Daten zeigt. Die DB wächst mit jedem eigenen Lauf (`setup.ps1 -RunEval` bzw. `setup.sh --run-eval`, oder direkt `python -m evaluation.evaluate --mode quality`). Wichtig: **bei einer Neuinstallation startet die Run-DB neu (vom Seed-Stand)** — eine bestehende Installation samt ihrer Lauf-Historie wird nicht übernommen; bis das Setup Updates statt Neuinstallationen unterstützt, bitte die alte `eval/output/runs.db` vor dem Entpacken sichern.
+Das Paket liefert eine vorgebaute Seed-Run-DB mit (`eval/output/runs.seed.db`) — ein Seed-Evaluationslauf, damit das Dashboard ab dem ersten Start Daten zeigt. Das Setup übernimmt sie beim ersten Einrichten als `eval/output/runs.db`; die DB wächst danach mit jedem eigenen Lauf (`setup.ps1 -RunEval` bzw. `setup.sh --run-eval`, oder direkt `python -m evaluation.evaluate --mode quality`).
+
+## Update statt Neuinstallation
+
+Ein Update einer bestehenden Installation läuft so:
+
+1. Neues Paket **in denselben Ordner entpacken** (Dateien überschreiben). Die lokale `.env`, `data/` (FAQ + Chroma-Index) und `eval/output/runs.db` (Lauf-Historie) bleiben dabei erhalten — das Paket bringt die Seed-DB nur als `runs.seed.db` mit und überschreibt die echte DB nicht.
+2. `.\setup.ps1` bzw. `bash setup.sh` erneut ausführen. Das Setup installiert die Abhängigkeiten neu und prüft den Installationsstand:
+   - **Run-DB:** ist ihr Schema älter als das des Codes, wird sie beim ersten Zugriff automatisch migriert (idempotente Schema-Migrationen). Ist sie NEUER als der Code, bricht das Setup ab — in dem Fall eine neuere Paketversion verwenden (Downgrade wird nicht unterstützt).
+   - **Chroma-Index:** Setup vergleicht den Quell-Fingerprint der Collection mit der aktuellen FAQ-Datei. Bei Abweichung weist es hin, `-InitializeFaq` auszuführen — der Import ist inkrementell (nur neue/geänderte Einträge werden embedded, veraltete gelöscht). Ein voller Rebuild (dazu `data/chroma` entfernen und neu indizieren) ist nur nötig nach einem Wechsel des Embedding-Modells oder des Distanz-Space — beides ist an einen neuen Collection-Namen gekoppelt und wird nicht automatisch erkannt.
 
 Details zum Dashboard: siehe `README_DASHBOARD.md`.
