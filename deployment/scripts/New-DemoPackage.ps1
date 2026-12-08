@@ -3,7 +3,9 @@ param(
     [string]$Version = 'demo',
     [ValidateSet('windows', 'linux', 'all')]
     [string]$Target = 'windows',
-    [switch]$IncludeKpi
+    [switch]$IncludeKpi,
+    [switch]$AutoSeedRun,
+    [string[]]$IncludeRunId = @()
 )
 
 Set-StrictMode -Version Latest
@@ -20,15 +22,21 @@ $KpiMetricsSourceDir = Join-Path $RepositoryParent 'eval\output\KPIs'
 # ============================================
 # SEED-RUN-DB DEFINITION (Dashboard-Startwert)
 # ============================================
-# Die mitgelieferte runs.seed.db entsteht aus einem Seed-Eval-Lauf
-# (R3.1-Konfig auf der Demo-KB) und enthaelt auch das Cache-Archiv — die
-# separate Cache-Datei wird bewusst NICHT mitgeliefert (eval_lib stellt sie
-# aus der DB wieder her). Bewusst als runs.seed.db (nicht runs.db)
-# ausgeliefert: setup uebernimmt sie nur, wenn lokal noch keine runs.db
-# existiert — ein Entpacken des Pakets ueber eine bestehende Installation
-# behaelt damit die lokale Lauf-Historie (Update statt Neuinstallation).
-$SeedRunsDbSource = Join-Path $RepositoryParent 'eval\output\demo-seed\runs.db'
+# Standardmäßig wird eine leere Run-DB mit aktuellem Schema vorbereitet.
+# AutoSeedRun übernimmt einen passenden abgeschlossenen Lauf aus der Dev-DB
+# oder erstellt einen Kandidaten anhand der Paket-Standardkonfiguration.
+# IncludeRunId übernimmt ausschließlich die ausgewählten abgeschlossenen
+# Läufe. In allen Fällen wird die Datei als runs.seed.db ausgeliefert, damit
+# ein Update die lokale Lauf-Historie nicht überschreibt.
+$DevRunsDbSource = Join-Path $RepositoryParent 'eval\output\runs.db'
 $GoldenDatasetSource = Join-Path $RepositoryParent 'eval\data\golden_dataset.csv'
+$SeedRunDbHelper = Join-Path $RepositoryRoot 'deployment\tools\seed_run_db.py'
+$SeedDbBuilder = Join-Path $PSScriptRoot 'Build-SeedDb.ps1'
+$Python = Join-Path $RepositoryRoot '.venv\Scripts\python.exe'
+
+if ($AutoSeedRun -and $IncludeRunId.Count -gt 0) {
+    throw 'Use -AutoSeedRun or -IncludeRunId, not both.'
+}
 
 $Targets = if ($Target -eq 'all') { @('windows', 'linux') } else { @($Target) }
 
@@ -38,6 +46,12 @@ Write-Host "Targets: $($Targets -join ', ')"
 
 if (-not (Test-Path $DistributionDirectory)) {
     New-Item -ItemType Directory -Path $DistributionDirectory | Out-Null
+}
+foreach ($PackageTarget in $Targets) {
+    $ExistingArchive = Join-Path $DistributionDirectory "FAQ-Bot-$Version-$PackageTarget.zip"
+    if (Test-Path $ExistingArchive) {
+        throw "Package already exists: $ExistingArchive. Remove it or choose another -Version."
+    }
 }
 
 function New-PackageForTarget {
@@ -122,15 +136,9 @@ function New-PackageForTarget {
         Copy-Item -LiteralPath $GoldenDatasetSource -Destination $GoldenDatasetDest
 
         $SeedRunsDbDest = Join-Path $StageDirectory 'eval\output\runs.seed.db'
-        if (Test-Path -LiteralPath $SeedRunsDbSource) {
-            New-Item -ItemType Directory -Path (Split-Path $SeedRunsDbDest -Parent) -Force | Out-Null
-            Copy-Item -LiteralPath $SeedRunsDbSource -Destination $SeedRunsDbDest
-            Write-Host "Seed-Run-DB kopiert: $SeedRunsDbSource -> $SeedRunsDbDest"
-        }
-        else {
-            Write-Warning "Seed-Run-DB nicht gefunden: $SeedRunsDbSource"
-            Write-Warning "Paket wird ohne Dashboard-Startwert ausgeliefert (DB entsteht beim ersten Eval-Lauf). Siehe docs/evaluation.md / deployment/scripts README."
-        }
+        New-Item -ItemType Directory -Path (Split-Path $SeedRunsDbDest -Parent) -Force | Out-Null
+        Copy-Item -LiteralPath $PreparedSeedDbSource -Destination $SeedRunsDbDest
+        Write-Host "Seed-Run-DB kopiert: $PreparedSeedDbSource -> $SeedRunsDbDest"
 
         $RootFiles = @(
             'requirements.txt',
@@ -155,56 +163,7 @@ function New-PackageForTarget {
 
         $PackageData = Join-Path $StageDirectory 'data'
         New-Item -ItemType Directory -Path $PackageData -Force | Out-Null
-
-        $EnvironmentFile = Join-Path $RepositoryRoot '.env'
-        if (-not (Test-Path $EnvironmentFile)) {
-            throw 'A local .env with FAQ_INPUT_FILE is required to build the demo package.'
-        }
-
-        $FaqInputLines = @(Get-Content -LiteralPath $EnvironmentFile | Where-Object { $_ -match '^\s*FAQ_INPUT_FILE\s*=' })
-        if ($FaqInputLines.Count -ne 1) {
-            throw 'Set exactly one FAQ_INPUT_FILE value in .env before building the demo package.'
-        }
-
-        $FaqSourceValue = ($FaqInputLines[0] -replace '^\s*FAQ_INPUT_FILE\s*=\s*', '').Trim()
-        if (($FaqSourceValue.StartsWith('"') -and $FaqSourceValue.EndsWith('"')) -or
-            ($FaqSourceValue.StartsWith("'") -and $FaqSourceValue.EndsWith("'"))) {
-            $FaqSourceValue = $FaqSourceValue.Substring(1, $FaqSourceValue.Length - 2)
-        }
-        $FaqSourcePath = if ([System.IO.Path]::IsPathRooted($FaqSourceValue)) {
-            $FaqSourceValue
-        } else {
-            Join-Path $RepositoryRoot $FaqSourceValue
-        }
-        if (-not (Test-Path -LiteralPath $FaqSourcePath -PathType Leaf)) {
-            throw "FAQ_INPUT_FILE does not exist: $FaqSourcePath"
-        }
-
-        $csvContent = Get-Content -LiteralPath $FaqSourcePath -Encoding UTF8 -Raw
-        $FaqRows = @(ConvertFrom-Csv -InputObject $csvContent -Delimiter ';')
-        if ($FaqRows.Count -eq 0) {
-            throw "FAQ_INPUT_FILE contains no FAQ rows: $FaqSourcePath"
-        }
-
-        $FaqColumns = @($FaqRows[0].PSObject.Properties.Name)
-        $RequiredFaqColumns = @('ID', 'Frage', 'Antwort', 'Themen', 'Fragetyp', 'Schlüsselwörter')
-        $MissingFaqColumns = @($RequiredFaqColumns | Where-Object { $_ -notin $FaqColumns })
-        if ($MissingFaqColumns.Count -gt 0) {
-            throw "FAQ_INPUT_FILE is missing required columns: $($MissingFaqColumns -join ', ')"
-        }
-
-        $CredentialRows = @($FaqRows | Where-Object { $_.Frage -match '(?i)(w[-\s]?lan|wifi).*passwort' })
-        $DemoFaqRows = @($FaqRows | Where-Object { $_.Frage -notmatch '(?i)(w[-\s]?lan|wifi).*passwort' })
-        if ($CredentialRows.Count -gt 0) {
-            Write-Host "Excluded $($CredentialRows.Count) FAQ row(s) asking for the actual WLAN password."
-        }
-        if ($DemoFaqRows.Count -eq 0) {
-            throw 'No FAQ rows remain after excluding credential-related entries.'
-        }
-
-        $DemoFaqRows |
-            Select-Object $RequiredFaqColumns |
-            Export-Csv -LiteralPath (Join-Path $PackageData 'faq.csv') -Delimiter ';' -NoTypeInformation -Encoding UTF8
+        Copy-Item -LiteralPath $PackageFaqSource -Destination (Join-Path $PackageData 'faq.csv')
 
         # ============================================
         # PLATTFORM-SKRIPTE (windows/ bzw. linux/) + gemeinsame READMEs
@@ -247,8 +206,119 @@ function New-PackageForTarget {
     }
 }
 
-foreach ($PackageTarget in $Targets) {
-    Write-Host
-    Write-Host "=== Baue Paket fuer Ziel: $PackageTarget ==="
-    New-PackageForTarget -PackageTarget $PackageTarget
+$PackageInputRoot = Join-Path ([System.IO.Path]::GetTempPath()) "faqbot-package-input-$PID"
+if (Test-Path $PackageInputRoot) {
+    throw "Temporary package input path already exists: $PackageInputRoot"
+}
+New-Item -ItemType Directory -Path $PackageInputRoot | Out-Null
+
+try {
+    if (-not (Test-Path -LiteralPath $Python)) {
+        throw "Repository-venv-Python nicht gefunden: $Python"
+    }
+
+    $EnvironmentFile = Join-Path $RepositoryRoot '.env'
+    if (-not (Test-Path $EnvironmentFile)) {
+        throw 'A local .env with FAQ_INPUT_FILE is required to build the demo package.'
+    }
+    $FaqInputLines = @(Get-Content -LiteralPath $EnvironmentFile | Where-Object { $_ -match '^\s*FAQ_INPUT_FILE\s*=' })
+    if ($FaqInputLines.Count -ne 1) {
+        throw 'Set exactly one FAQ_INPUT_FILE value in .env before building the demo package.'
+    }
+
+    $FaqSourceValue = ($FaqInputLines[0] -replace '^\s*FAQ_INPUT_FILE\s*=\s*', '').Trim()
+    if (($FaqSourceValue.StartsWith('"') -and $FaqSourceValue.EndsWith('"')) -or
+        ($FaqSourceValue.StartsWith("'") -and $FaqSourceValue.EndsWith("'"))) {
+        $FaqSourceValue = $FaqSourceValue.Substring(1, $FaqSourceValue.Length - 2)
+    }
+    $FaqSourcePath = if ([System.IO.Path]::IsPathRooted($FaqSourceValue)) {
+        $FaqSourceValue
+    } else {
+        Join-Path $RepositoryRoot $FaqSourceValue
+    }
+    if (-not (Test-Path -LiteralPath $FaqSourcePath -PathType Leaf)) {
+        throw "FAQ_INPUT_FILE does not exist: $FaqSourcePath"
+    }
+    if (-not (Test-Path -LiteralPath $GoldenDatasetSource -PathType Leaf)) {
+        throw "Golden dataset is missing: $GoldenDatasetSource"
+    }
+
+    $csvContent = Get-Content -LiteralPath $FaqSourcePath -Encoding UTF8 -Raw
+    $FaqRows = @(ConvertFrom-Csv -InputObject $csvContent -Delimiter ';')
+    if ($FaqRows.Count -eq 0) {
+        throw "FAQ_INPUT_FILE contains no FAQ rows: $FaqSourcePath"
+    }
+
+    $FaqColumns = @($FaqRows[0].PSObject.Properties.Name)
+    $RequiredFaqColumns = @('ID', 'Frage', 'Antwort', 'Themen', 'Fragetyp', 'Schlüsselwörter')
+    $MissingFaqColumns = @($RequiredFaqColumns | Where-Object { $_ -notin $FaqColumns })
+    if ($MissingFaqColumns.Count -gt 0) {
+        throw "FAQ_INPUT_FILE is missing required columns: $($MissingFaqColumns -join ', ')"
+    }
+
+    $CredentialRows = @($FaqRows | Where-Object { $_.Frage -match '(?i)(w[-\s]?lan|wifi).*passwort' })
+    $DemoFaqRows = @($FaqRows | Where-Object { $_.Frage -notmatch '(?i)(w[-\s]?lan|wifi).*passwort' })
+    if ($CredentialRows.Count -gt 0) {
+        Write-Host "Excluded $($CredentialRows.Count) FAQ row(s) asking for the actual WLAN password."
+    }
+    if ($DemoFaqRows.Count -eq 0) {
+        throw 'No FAQ rows remain after excluding credential-related entries.'
+    }
+
+    $PackageFaqSource = Join-Path $PackageInputRoot 'faq.csv'
+    $DemoFaqRows |
+        Select-Object $RequiredFaqColumns |
+        Export-Csv -LiteralPath $PackageFaqSource -Delimiter ';' -NoTypeInformation -Encoding UTF8
+
+    $PreparedSeedDbSource = Join-Path $PackageInputRoot 'runs.seed.db'
+    if ($IncludeRunId.Count -gt 0) {
+        $CopyArgs = @('copy', '--source-db', $DevRunsDbSource,
+            '--output', $PreparedSeedDbSource)
+        foreach ($RunId in $IncludeRunId) {
+            $CopyArgs += @('--run-id', $RunId)
+        }
+        & $Python $SeedRunDbHelper @CopyArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not include the requested run(s) (exit $LASTEXITCODE)."
+        }
+    }
+    elseif ($AutoSeedRun) {
+        $AutoArgs = @('auto', '--source-db', $DevRunsDbSource,
+            '--output', $PreparedSeedDbSource,
+            '--config-file', (Join-Path $RepositoryRoot '.env.example'),
+            '--golden-dataset', $GoldenDatasetSource,
+            '--source-faq', $FaqSourcePath,
+            '--package-faq', $PackageFaqSource)
+        & $Python $SeedRunDbHelper @AutoArgs
+        $AutoExitCode = $LASTEXITCODE
+        if ($AutoExitCode -eq 3) {
+            Write-Host 'Baue Seed-Run ohne Profil mit der Paket-Standardkonfiguration.'
+            & $SeedDbBuilder -FaqSource $PackageFaqSource `
+                -GoldenDataset $GoldenDatasetSource `
+                -ConfigFile (Join-Path $RepositoryRoot '.env.example') `
+                -OutPath $PreparedSeedDbSource -NoProfile
+            if (-not $?) {
+                throw 'Automatischer Seed-Build fehlgeschlagen.'
+            }
+        }
+        elseif ($AutoExitCode -ne 0) {
+            throw "Seed-Run-Prüfung fehlgeschlagen (exit $AutoExitCode)."
+        }
+    }
+    else {
+        & $Python $SeedRunDbHelper empty --output $PreparedSeedDbSource
+        if ($LASTEXITCODE -ne 0) {
+            throw "Leere Seed-Run-DB konnte nicht angelegt werden (exit $LASTEXITCODE)."
+        }
+        Write-Host 'Leere Seed-Run-DB für spätere Evaluationen vorbereitet.'
+    }
+
+    foreach ($PackageTarget in $Targets) {
+        Write-Host
+        Write-Host "=== Baue Paket fuer Ziel: $PackageTarget ==="
+        New-PackageForTarget -PackageTarget $PackageTarget
+    }
+}
+finally {
+    Remove-Item -LiteralPath $PackageInputRoot -Recurse -Force
 }

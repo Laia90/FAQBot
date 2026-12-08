@@ -24,6 +24,7 @@ Optionen:
   --loadtest-repeats <n>   Wiederholungen je Anfrage (Default: 2).
   --loadtest-threads <n>   Thread-Stufe (Default: 1).
   --profile <name>         Profil-Overlay aus evaluation/profiles/<name>.env (Default: R3.1).
+  --no-profile             Ohne Profil mit der Referenz-Konfiguration laufen.
   --tag <tag>              Run-Tag für die Run-DB (Default: Seed).
   --note <text>            Freitext-Beschreibung des Laufs.
   --config-file <env>      Referenz-Konfiguration (Default: .env.example im Repo-Root).
@@ -43,6 +44,7 @@ WITH_LOADTEST=0
 LOADTEST_REPEATS=2
 LOADTEST_THREADS=1
 DRY_RUN=0
+NO_PROFILE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -53,6 +55,7 @@ while [ $# -gt 0 ]; do
     --loadtest-repeats) LOADTEST_REPEATS="$2"; shift 2 ;;
     --loadtest-threads) LOADTEST_THREADS="$2"; shift 2 ;;
     --profile) PROFILE="$2"; shift 2 ;;
+    --no-profile) NO_PROFILE=1; shift ;;
     --tag) TAG="$2"; shift 2 ;;
     --note) NOTE="$2"; shift 2 ;;
     --config-file) CONFIG_FILE="$2"; shift 2 ;;
@@ -264,7 +267,12 @@ fi
 # ----------------------------------------
 echo ""
 echo "=== 2/3 Quality-Eval ==="
-(cd "$REPOSITORY_ROOT" && run_with_status "Quality-Eval ausführen" "$PYTHON" -m evaluation.evaluate --mode quality --profile "$PROFILE" --tag "$TAG" --note "$NOTE")
+EVAL_ARGS=(-m evaluation.evaluate --mode quality)
+if [ "$NO_PROFILE" -eq 0 ]; then
+  EVAL_ARGS+=(--profile "$PROFILE")
+fi
+EVAL_ARGS+=(--tag "$TAG" --note "$NOTE")
+(cd "$REPOSITORY_ROOT" && run_with_status "Quality-Eval ausführen" "$PYTHON" "${EVAL_ARGS[@]}")
 
 # ----------------------------------------
 # 3/3 Optional: Quick-Loadtest gegen temporär gestarteten Server

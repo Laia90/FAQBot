@@ -83,7 +83,7 @@ bash start.sh
 
 ## Dashboard und Eval-Run-DB
 
-Das Paket liefert eine vorgebaute Seed-Run-DB mit (`eval/output/runs.seed.db`) — ein Seed-Evaluationslauf, damit das Dashboard ab dem ersten Start Daten zeigt. Das Setup übernimmt sie beim ersten Einrichten als `eval/output/runs.db`; die DB wächst danach mit jedem eigenen Lauf (`setup.ps1 -RunEval` bzw. `setup.sh --run-eval`, oder direkt `python -m evaluation.evaluate --mode quality`).
+Das Paket liefert eine initialisierte Run-DB (`eval/output/runs.seed.db`) mit. Sie ist standardmäßig leer; je nach Paketbau können gezielt ausgewählte Evaluationsergebnisse enthalten sein. Das Setup übernimmt sie beim ersten Einrichten als `eval/output/runs.db`; die DB wächst danach mit jedem eigenen Lauf (`setup.ps1 -RunEval` bzw. `setup.sh --run-eval`, oder direkt `python -m evaluation.evaluate --mode quality`).
 
 ## Update statt Neuinstallation
 

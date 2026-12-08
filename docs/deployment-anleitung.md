@@ -28,20 +28,19 @@ deployment/
 
 Voraussetzungen: Repository mit `.venv`, eine lokale `.env` mit genau
 einem `FAQ_INPUT_FILE` (wird nur für die Quell-Datei gelesen — die
-übrigen Werte der Dev-.env fließen **nicht** ins Paket), Seed-DB unter
-`eval/output/demo-seed/runs.db` und Demo-Golden-Set unter
-`eval/data/golden_dataset.csv`.
+übrigen Werte der Dev-.env fließen **nicht** ins Paket) und das
+Demo-Golden-Set unter `eval/data/golden_dataset.csv`.
 
 **Windows (PowerShell):**
 
 ```powershell
-powershell -File deployment\scripts\New-DemoPackage.ps1 -Version demo-6 [-Target windows|linux|all] [-IncludeKpi]
+powershell -File deployment\scripts\New-DemoPackage.ps1 -Version demo-6 [-Target windows|linux|all] [-IncludeKpi] [-AutoSeedRun | -IncludeRunId <id> ...]
 ```
 
 **Linux/macOS (Bash):**
 
 ```bash
-bash deployment/scripts/build-demo-package.sh [--target linux|windows|all] [--include-kpi] [--version demo-6]
+bash deployment/scripts/build-demo-package.sh [--target linux|windows|all] [--include-kpi] [--version demo-6] [--auto-seed-run | --include-run-id <id> ...]
 ```
 
 Das Paket (`dist/FAQ-Bot-<Version>-<Ziel>.zip`) enthält:
@@ -49,12 +48,24 @@ Das Paket (`dist/FAQ-Bot-<Version>-<Ziel>.zip`) enthält:
 - `app/` (Quellen, ohne Tests/Caches) — der Bot selbst,
 - `evaluation/` + `tuning_config.yaml` — für eigene Eval-/Tuning-Läufe,
 - `eval/data/golden_dataset.csv` (Demo-Golden-Set),
-- `eval/output/runs.seed.db` — **Seed**-Run-DB (Dashboard-Startwert;
-  bewusst nicht als `runs.db`, siehe Abschnitt 3),
+- `eval/output/runs.seed.db` — initialisierte Run-DB für neue Installationen,
+  standardmäßig leer; bestehende Installationshistorie wird beim Update
+  nicht überschrieben,
 - `data/faq.csv` — gefilterte Demo-Quelle (WLAN-Passwort-Zeilen werden
   beim Bau ausgeschlossen),
 - `install_state.py`, Plattform-Skripte, READMEs, `.env.example`,
   `content_config.yaml`, `requirements.txt`, optional KPI-Fallback.
+
+Ohne Zusatzoption enthält die Run-DB nur das aktuelle Schema. Mit
+`-IncludeRunId`/`--include-run-id` lassen sich ein oder mehrere
+abgeschlossene Runs gezielt aus der Dev-Run-DB übernehmen; unabhängige
+Dev-Runs werden nicht mitkopiert. `-AutoSeedRun`/`--auto-seed-run` sucht
+stattdessen einen abgeschlossenen Quality-Run passend zur effektiven
+Paket-`.env.example`, zum Golden-Set, FAQ-Stand und Code. Dabei wird die
+bewusste FAQ-Filterung des Pakets berücksichtigt. Bei einem Treffer werden
+nur dieser Run und seine Detaildaten übernommen. Andernfalls läuft der
+Seed-Build mit `.env.example` und ohne R3.1-Profil. Dieser Fallback braucht
+Ollama; die beiden Opt-in-Varianten sind nicht kombinierbar.
 
 Nach Struktur- oder Verhaltensänderungen, die ins Paket gehören, immer
 beide Zielformate bauen und das Paket mindestens einmal in einem
@@ -128,14 +139,14 @@ die übrige Konfiguration kommt aus einer Referenz-Datei (Default:
 powershell -File deployment\scripts\Build-SeedDb.ps1 `
     -FaqSource ..\data\DB-Input\demo_faq.csv `
     [-GoldenDataset ..\eval\data\golden_dataset.csv] `
-    [-Profile R3.1] [-WithLoadtest] [-DryRun]
+    [-Profile R3.1 | -NoProfile] [-WithLoadtest] [-DryRun]
 ```
 
 **Linux/macOS (Bash):**
 
 ```bash
 bash deployment/scripts/build-seed-db.sh --faq-source ../data/DB-Input/demo_faq.csv \
-     [--golden-dataset ..] [--profile R3.1] [--with-loadtest] [--dry-run]
+     [--golden-dataset ..] [--profile R3.1 | --no-profile] [--with-loadtest] [--dry-run]
 ```
 
 Ablauf: (1) Demo-KB in einen Temp-Workspace indexieren, (2) Quality-Eval
@@ -146,13 +157,17 @@ landet als **`runs.db.candidate`** — die bestehende
 Kandidat prüfen (`compare --tag Seed` bzw. Dashboard), dann manuell
 umbenennen und das Paket neu bauen.
 
+Der Paket-Opt-in `-AutoSeedRun`/`--auto-seed-run` verwendet denselben
+Builder bei Nichtfund, schreibt aber direkt in den temporären Paket-Staging-
+Ordner und übernimmt den erfolgreichen Lauf in dieses Paket. Die bestehende
+Dev-Run-DB und `eval/output/demo-seed/runs.db` bleiben dabei unverändert.
+
 Länger laufende Indexierungs-, Eval- und Loadtest-Schritte melden ihren
 Status samt Laufzeit; beim optionalen Serverstart wird die Wartezeit bis zur
 Bereitschaft angezeigt.
 
-Erster echter Lauf: prüfen, dass der `config_hash` des Seed-Laufs zur
-Paket-`.env` passt (Referenz-Konfiguration ist `.env.example`; beim
-Dashboard-Produktiv-Vergleich sonst Fehlassoziation).
+Der automatische Paketpfad vergleicht den effektiven Konfigurations-Hash
+gegen `.env.example`; das separate R3.1-Profil wird dabei nicht verwendet.
 
 Braucht Ollama mit dem Embedding-Modell. `-WithLoadtest` startet den
 Server selbst (Port 8000 muss frei sein).
@@ -180,6 +195,8 @@ paketrelativ, was den Update-Flow (Abschnitt 3) trägt.
 - **Unit:** `tests/Unit/test_install_state.py` — Schema-Migration,
   Downgrade-Ablehnung, Fingerprint-Match/Mismatch/fehlend, Space-Abweichung
   (läuft ohne Ollama): `python -m pytest tests/Unit/test_install_state.py`
+- **Run-DB-Paketierung:** `tests/Unit/test_seed_run_db.py` — leere DB,
+  gezieltes Übernehmen ausgewählter Runs und Konfigurationsabgleich.
 - **Nach dem Paketbau** (Rauchpfad, ~10 min mit Ollama): Paket in ein
   frisches Temp-Verzeichnis entpacken → `setup` (Seed-Übernahme +
   Update-Check beobachten) → `-PullModels -InitializeFaq` → `start` →

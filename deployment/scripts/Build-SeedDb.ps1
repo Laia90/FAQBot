@@ -36,7 +36,9 @@ param(
     # Lauf unabhängig von der Development-.env; die Steuervariablen dieses
     # Skripts (FAQ_INPUT_FILE, DB_PATH, EVAL_RUNS_DB, GOLDEN_DATASET_FILE,
     # LOADTEST_WORKLOAD_FILE) gewinnen trotzdem.
-    [string]$ConfigFile = ''
+    [string]$ConfigFile = '',
+    # Ohne Profil ausführen; für einen Seed passend zur Paket-.env.example.
+    [switch]$NoProfile
 )
 
 # ============================================
@@ -164,6 +166,10 @@ function Invoke-WithProgress {
     $ExitCode = $null
 
     try {
+        if ($NoProfile) {
+            $Profile = ''
+        }
+
         while ($Job.State -eq 'Running' -or $Job.HasMoreData) {
             foreach ($Output in Receive-Job -Job $Job) {
                 if ($Output.PSObject.Properties['ProgressExitCode']) {
@@ -224,8 +230,11 @@ try {
     # 2. Quality-Eval auf der Demo-KB (Profil-Overlay, eigener Tag)
     # --------------------------------------------
     Write-Step '2/3 Quality-Eval'
-    $EvalArgs = @('-m', 'evaluation.evaluate', '--mode', 'quality',
-        '--profile', $Profile, '--tag', $Tag, '--note', $Note)
+    $EvalArgs = @('-m', 'evaluation.evaluate', '--mode', 'quality')
+    if ($Profile) {
+        $EvalArgs += @('--profile', $Profile)
+    }
+    $EvalArgs += @('--tag', $Tag, '--note', $Note)
     if ($DryRun) {
         Write-Host "  (dry-run) $Python $($EvalArgs -join ' ')"
     }

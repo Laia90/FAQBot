@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # Bash-Äquivalent zu scripts/New-DemoPackage.ps1: baut das Demo-Paket.
-# Aufruf: ./build-demo-package.sh [--version NAME] [--target windows|linux|all] [--include-kpi]
+# Aufruf: ./build-demo-package.sh [--version NAME] [--target windows|linux|all] [--include-kpi] [--auto-seed-run | --include-run-id ID]
 # Benötigt python3 (CSV-Filter + Dateikopie), für das Zip-Archiv zip oder python3.
 set -euo pipefail
 
 VERSION="demo"
 TARGET="windows"
 INCLUDE_KPI=0
+AUTO_SEED_RUN=0
+INCLUDE_RUN_IDS=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --version) VERSION="${2:?--version braucht einen Wert}"; shift 2 ;;
     --target) TARGET="${2:?--target braucht einen Wert}"; shift 2 ;;
     --include-kpi) INCLUDE_KPI=1; shift ;;
+    --auto-seed-run) AUTO_SEED_RUN=1; shift ;;
+    --include-run-id) INCLUDE_RUN_IDS+=("${2:?--include-run-id braucht eine Run-ID}"); shift 2 ;;
     -h|--help)
-      echo "Usage: ./build-demo-package.sh [--version NAME] [--target windows|linux|all] [--include-kpi]"
+      echo "Usage: ./build-demo-package.sh [--version NAME] [--target windows|linux|all] [--include-kpi] [--auto-seed-run | --include-run-id ID ...]"
       exit 0 ;;
     *) echo "Unbekanntes Argument: $1" >&2; exit 1 ;;
   esac
@@ -24,6 +28,11 @@ case "$TARGET" in
   windows|linux|all) ;;
   *) echo "Ungültiges --target: $TARGET (erlaubt: windows, linux, all)" >&2; exit 1 ;;
 esac
+
+if [ "$AUTO_SEED_RUN" -eq 1 ] && [ "${#INCLUDE_RUN_IDS[@]}" -gt 0 ]; then
+  echo "Use --auto-seed-run or --include-run-id, not both." >&2
+  exit 1
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -60,15 +69,113 @@ if [ ! -f "$FAQ_SOURCE_PATH" ]; then
   exit 1
 fi
 
-SEED_RUNS_DB_SOURCE="$REPOSITORY_PARENT/eval/output/demo-seed/runs.db"
+DEV_RUNS_DB_SOURCE="$REPOSITORY_PARENT/eval/output/runs.db"
 GOLDEN_DATASET_SOURCE="$REPOSITORY_PARENT/eval/data/golden_dataset.csv"
 KPI_SOURCE_DIR="$REPOSITORY_PARENT/eval/output/KPIs"
+SEED_RUN_DB_HELPER="$REPOSITORY_ROOT/deployment/tools/seed_run_db.py"
+SEED_DB_BUILDER="$SCRIPT_DIR/build-seed-db.sh"
+
+SEED_DB_PYTHON=""
+for candidate in "$REPOSITORY_ROOT/.venv/Scripts/python.exe" "$REPOSITORY_ROOT/.venv/bin/python"; do
+  if [ -x "$candidate" ]; then SEED_DB_PYTHON="$candidate"; break; fi
+done
+if [ -z "$SEED_DB_PYTHON" ]; then
+  echo "Repository-venv-Python nicht gefunden unter $REPOSITORY_ROOT/.venv." >&2
+  exit 1
+fi
 
 echo "RepositoryRoot: $REPOSITORY_ROOT"
 echo "RepositoryParent: $REPOSITORY_PARENT"
 echo "Targets: $TARGET"
 
 mkdir -p "$DISTRIBUTION_DIR"
+
+precheck_targets="$TARGET"
+if [ "$TARGET" = "all" ]; then precheck_targets="windows linux"; fi
+for package_target in $precheck_targets; do
+  archive_path="$DISTRIBUTION_DIR/FAQ-Bot-$VERSION-$package_target.zip"
+  if [ -e "$archive_path" ]; then
+    echo "Package already exists: $archive_path. Remove it or choose another --version." >&2
+    exit 1
+  fi
+done
+
+if [ ! -f "$GOLDEN_DATASET_SOURCE" ]; then
+  echo "Golden dataset is missing: $GOLDEN_DATASET_SOURCE" >&2
+  exit 1
+fi
+
+PACKAGE_INPUT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/faqbot-package-XXXXXX")"
+trap 'rm -rf "$PACKAGE_INPUT_DIR"' EXIT
+PACKAGE_FAQ_SOURCE="$PACKAGE_INPUT_DIR/faq.csv"
+PREPARED_SEED_DB_SOURCE="$PACKAGE_INPUT_DIR/runs.seed.db"
+
+# ----------------------------------------
+# FAQ-Filter (WLAN-Passwort-Zeilen aus) via Python-CSV-Parser
+# ----------------------------------------
+"$BASE_PYTHON" - "$FAQ_SOURCE_PATH" "$PACKAGE_FAQ_SOURCE" <<'PYEOF'
+import csv, re, sys
+
+src, dst = sys.argv[1], sys.argv[2]
+with open(src, encoding='utf-8-sig', newline='') as f:
+    rows = list(csv.DictReader(f, delimiter=';'))
+if not rows:
+    sys.exit(f"FAQ_INPUT_FILE contains no FAQ rows: {src}")
+
+fields = ['ID', 'Frage', 'Antwort', 'Themen', 'Fragetyp', 'Schlüsselwörter']
+missing = [c for c in fields if c not in rows[0]]
+if missing:
+    sys.exit(f"FAQ_INPUT_FILE is missing required columns: {', '.join(missing)}")
+
+pattern = re.compile(r'(?i)(w[-\s]?lan|wifi).*passwort')
+kept = [r for r in rows if not pattern.search(r.get('Frage') or '')]
+excluded = len(rows) - len(kept)
+if excluded:
+    print(f"Excluded {excluded} FAQ row(s) asking for the actual WLAN password.")
+if not kept:
+    sys.exit('No FAQ rows remain after excluding credential-related entries.')
+
+with open(dst, 'w', encoding='utf-8-sig', newline='') as f:
+    writer = csv.DictWriter(f, fieldnames=fields, delimiter=';', extrasaction='ignore')
+    writer.writeheader()
+    writer.writerows(kept)
+PYEOF
+
+# ----------------------------------------
+# Leere DB standardmäßig; optionale Run-Auswahl oder Auto-Reuse/Build
+# ----------------------------------------
+if [ "${#INCLUDE_RUN_IDS[@]}" -gt 0 ]; then
+  copy_args=(copy --source-db "$DEV_RUNS_DB_SOURCE" --output "$PREPARED_SEED_DB_SOURCE")
+  for run_id in "${INCLUDE_RUN_IDS[@]}"; do
+    copy_args+=(--run-id "$run_id")
+  done
+  "$SEED_DB_PYTHON" "$SEED_RUN_DB_HELPER" "${copy_args[@]}"
+elif [ "$AUTO_SEED_RUN" -eq 1 ]; then
+  if "$SEED_DB_PYTHON" "$SEED_RUN_DB_HELPER" auto \
+      --source-db "$DEV_RUNS_DB_SOURCE" \
+      --output "$PREPARED_SEED_DB_SOURCE" \
+      --config-file "$REPOSITORY_ROOT/.env.example" \
+      --golden-dataset "$GOLDEN_DATASET_SOURCE" \
+      --source-faq "$FAQ_SOURCE_PATH" \
+      --package-faq "$PACKAGE_FAQ_SOURCE"; then
+    :
+  else
+    auto_status=$?
+    if [ "$auto_status" -ne 3 ]; then
+      exit "$auto_status"
+    fi
+    echo "Kein passender Run gefunden; baue Seed ohne Profil mit Paket-Standardkonfiguration."
+    bash "$SEED_DB_BUILDER" \
+      --faq-source "$PACKAGE_FAQ_SOURCE" \
+      --golden-dataset "$GOLDEN_DATASET_SOURCE" \
+      --config-file "$REPOSITORY_ROOT/.env.example" \
+      --out-path "$PREPARED_SEED_DB_SOURCE" \
+      --no-profile
+  fi
+else
+  "$SEED_DB_PYTHON" "$SEED_RUN_DB_HELPER" empty --output "$PREPARED_SEED_DB_SOURCE"
+  echo "Leere Seed-Run-DB für spätere Evaluationen vorbereitet."
+fi
 
 build_package() {
   local package_target="$1"
@@ -153,16 +260,16 @@ PYEOF
   mkdir -p "$stage_dir/eval/data"
   cp "$GOLDEN_DATASET_SOURCE" "$stage_dir/eval/data/golden_dataset.csv"
 
-  if [ -f "$SEED_RUNS_DB_SOURCE" ]; then
+  if [ -f "$PREPARED_SEED_DB_SOURCE" ]; then
     # Bewusst als runs.seed.db (nicht runs.db): setup uebernimmt sie nur,
     # wenn lokal noch keine runs.db existiert — Entpacken ueber eine
     # bestehende Installation behaelt die lokale Lauf-Historie.
     mkdir -p "$stage_dir/eval/output"
-    cp "$SEED_RUNS_DB_SOURCE" "$stage_dir/eval/output/runs.seed.db"
-    echo "Seed-Run-DB kopiert: $SEED_RUNS_DB_SOURCE -> $stage_dir/eval/output/runs.seed.db"
+    cp "$PREPARED_SEED_DB_SOURCE" "$stage_dir/eval/output/runs.seed.db"
+    echo "Seed-Run-DB kopiert: $PREPARED_SEED_DB_SOURCE -> $stage_dir/eval/output/runs.seed.db"
   else
-    echo "WARNUNG: Seed-Run-DB nicht gefunden: $SEED_RUNS_DB_SOURCE" >&2
-    echo "WARNUNG: Paket wird ohne Dashboard-Startwert ausgeliefert (DB entsteht beim ersten Eval-Lauf)." >&2
+    echo "Seed-Run-DB wurde nicht vorbereitet: $PREPARED_SEED_DB_SOURCE" >&2
+    exit 1
   fi
 
   # ----------------------------------------
