@@ -7,9 +7,15 @@ import re
 import pytest
 from types import SimpleNamespace
 
+from app.config.content_settings import content_config
 from app.documents.models import FAQEntry
-from app.tools import faq_health_check as fhc_module
 from app.tools.faq_health_check import FAQHealthCheckService
+from app.tools.faq_health_check.content_checks import ContentQualityChecks
+from app.tools.faq_health_check.progress_reporter import ProgressReporter
+from app.tools.faq_health_check.report_store import HealthCheckReportStore
+from app.tools.faq_health_check.retrieval_checks import RetrievalChecks
+from app.tools.faq_health_check.vector_checks import VectorQualityChecks
+from app.tools.faq_health_check import vector_checks as vector_checks_module
 
 
 class FakeEmbeddingProvider:
@@ -36,13 +42,16 @@ class FakeStoreWithEmbeddings:
 
 
 def make_service(embeddings: dict[str, list[float]]) -> FAQHealthCheckService:
+    provider = FakeEmbeddingProvider(embeddings)
+    progress = ProgressReporter(enabled=False)
     return FAQHealthCheckService(
-        embedding_provider=FakeEmbeddingProvider(embeddings),
         loader=None,
         create_temp_store=None,
         create_importer=None,
-        reranker=None,
-        live_progress=False,
+        retrieval_checks=RetrievalChecks(provider, None, progress),
+        vector_checks=VectorQualityChecks(provider, progress),
+        content_checks=ContentQualityChecks(content_config.fragetyp_filter, progress),
+        report_store=HealthCheckReportStore(),
     )
 
 
@@ -71,7 +80,7 @@ async def test_cluster_flags_same_type_pair_as_merge_candidate():
         "Wie beantrage ich Urlaub?": [1.0, 0.1, 0.0],
         "Wie stelle ich einen Urlaubsantrag?": [0.95, 0.15, 0.0],
     })
-    report = await service._analyze_question_clusters(SimpleNamespace(), [
+    report = await service.vector_checks.analyze_question_clusters(SimpleNamespace(), [
         entry("21", "Wie beantrage ich Urlaub?", question_type="Prozess"),
         entry("23", "Wie stelle ich einen Urlaubsantrag?", question_type="Prozess"),
     ])
@@ -89,7 +98,7 @@ async def test_cluster_marks_different_types_as_separatable():
         "Wo gibt es Mittagessen?": [1.0, 0.1, 0.0],
         "Wann ist die Mittagspause?": [0.96, 0.1, 0.05],
     })
-    report = await service._analyze_question_clusters(SimpleNamespace(), [
+    report = await service.vector_checks.analyze_question_clusters(SimpleNamespace(), [
         entry("13", "Wo gibt es Mittagessen?", question_type="Ort"),
         entry("53", "Wann ist die Mittagspause?", question_type="Zeit"),
     ])
@@ -104,7 +113,7 @@ async def test_cluster_ignores_pairs_below_threshold():
         "Wo finde ich die Kantine?": [1.0, 0.0, 0.0],
         "Wie setze ich mein Passwort zurück?": [0.0, 1.0, 0.0],
     })
-    report = await service._analyze_question_clusters(SimpleNamespace(), [
+    report = await service.vector_checks.analyze_question_clusters(SimpleNamespace(), [
         entry("6", "Wo finde ich die Kantine?"),
         entry("1", "Wie setze ich mein Passwort zurück?"),
     ])
@@ -115,14 +124,14 @@ async def test_cluster_ignores_pairs_below_threshold():
 
 # ---------- Fragetyp-Mix-Lint ----------
 
-def test_fragetyp_mix_flags_compound_question(monkeypatch):
-    monkeypatch.setattr(fhc_module, "content_config", SimpleNamespace(fragetyp_filter={
+def test_fragetyp_mix_flags_compound_question():
+    service = make_service({})
+    service.content_checks.fragetyp_filter = {
         "Zeit": re.compile(r"\bwann\b"),
         "Zuständigkeit": re.compile(r"\bwer\b"),
         "Ort": re.compile(r"\bwo\b"),
-    }))
-    service = make_service({})
-    report = service._lint_fragetyp_mix([
+    }
+    report = service.content_checks.lint_fragetyp_mix([
         entry("53", "Wann ist meine Mittagspause und wer legt die Pausenzeiten fest?"),
         entry("13", "Wo gibt es Mittagessen?"),
     ])
@@ -133,13 +142,13 @@ def test_fragetyp_mix_flags_compound_question(monkeypatch):
     assert report.passes() is False
 
 
-def test_fragetyp_mix_single_type_is_clean(monkeypatch):
-    monkeypatch.setattr(fhc_module, "content_config", SimpleNamespace(fragetyp_filter={
+def test_fragetyp_mix_single_type_is_clean():
+    service = make_service({})
+    service.content_checks.fragetyp_filter = {
         "Zeit": re.compile(r"\bwann\b"),
         "Ort": re.compile(r"\bwo\b"),
-    }))
-    service = make_service({})
-    report = service._lint_fragetyp_mix([entry("53", "Wann ist die Mittagspause?")])
+    }
+    report = service.content_checks.lint_fragetyp_mix([entry("53", "Wann ist die Mittagspause?")])
     assert report.split_candidates == []
     assert report.passes()
 
@@ -148,7 +157,7 @@ def test_fragetyp_mix_single_type_is_clean(monkeypatch):
 
 def test_keyword_hygiene_flags_empty_keywords():
     service = make_service({})
-    report = service._check_keyword_hygiene([
+    report = service.content_checks.check_keyword_hygiene([
         entry("55", "Was ist das Leitbild von Impuls?", keywords=[]),
     ])
     assert len(report.issues) == 1
@@ -160,7 +169,7 @@ def test_keyword_hygiene_accepts_synonyms_not_in_text():
     # Schlüsselwörter sind absichtlich Synonyme, die in Frage/Antwort
     # nicht vorkommen — das ist kein Defekt.
     service = make_service({})
-    report = service._check_keyword_hygiene([
+    report = service.content_checks.check_keyword_hygiene([
         entry(
             "1",
             "Wie setze ich mein Passwort zurück?",
@@ -174,7 +183,7 @@ def test_keyword_hygiene_accepts_synonyms_not_in_text():
 
 def test_keyword_hygiene_flags_unmatchable_list_separator_token():
     service = make_service({})
-    report = service._check_keyword_hygiene([
+    report = service.content_checks.check_keyword_hygiene([
         entry(
             "2",
             "Wo finde ich die IT-Hotline?",
@@ -193,20 +202,18 @@ def test_keyword_hygiene_flags_unmatchable_list_separator_token():
 @pytest.mark.asyncio
 async def test_duplicates_use_store_embeddings_without_reembedding(monkeypatch):
     monkeypatch.setattr(
-        fhc_module.np.random, "choice",
+        vector_checks_module.np.random, "choice",
         lambda values, size, replace: list(values),
     )
     provider = FakeEmbeddingProvider({})  # kein Eintrag embeddbar → müsste crashen
-    service = FAQHealthCheckService(
-        embedding_provider=provider, loader=None, create_temp_store=None,
-        create_importer=None, reranker=None, live_progress=False,
-    )
+    service = make_service({})
+    service.vector_checks.embedding_provider = provider
     store = FakeStoreWithEmbeddings({
         "21": [1.0, 0.0, 0.0],
         "23": [0.95, 0.1, 0.0],   # Cosine-Distanz zu 21 ~0.07 < 0.125
         "1": [-1.0, 0.0, 0.0],
     })
-    report = await service._detect_duplicates_in_store(store, [
+    report = await service.vector_checks.detect_duplicates(store, [
         entry("21", "Wie beantrage ich Urlaub?", question_type="Prozess"),
         entry("23", "Wie beantrage ich Freistellungen?", question_type="Prozess"),
         entry("1", "Wie setze ich mein Passwort zurueck?", question_type="Prozess"),
@@ -218,16 +225,13 @@ async def test_duplicates_use_store_embeddings_without_reembedding(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_clusters_use_store_embeddings_without_reembedding():
-    provider = FakeEmbeddingProvider({})
-    service = FAQHealthCheckService(
-        embedding_provider=provider, loader=None, create_temp_store=None,
-        create_importer=None, reranker=None, live_progress=False,
-    )
+    service = make_service({})
+    provider = service.vector_checks.embedding_provider
     store = FakeStoreWithEmbeddings({
         "21": [1.0, 0.1, 0.0],
         "23": [0.95, 0.15, 0.0],
     })
-    report = await service._analyze_question_clusters(store, [
+    report = await service.vector_checks.analyze_question_clusters(store, [
         entry("21", "Wie beantrage ich Urlaub?", question_type="Prozess"),
         entry("23", "Wie beantrage ich Freistellungen?", question_type="Prozess"),
     ])
@@ -237,16 +241,13 @@ async def test_clusters_use_store_embeddings_without_reembedding():
 
 @pytest.mark.asyncio
 async def test_embedding_health_checks_stored_vectors():
-    provider = FakeEmbeddingProvider({})
-    service = FAQHealthCheckService(
-        embedding_provider=provider, loader=None, create_temp_store=None,
-        create_importer=None, reranker=None, live_progress=False,
-    )
+    service = make_service({})
+    provider = service.vector_checks.embedding_provider
     store = FakeStoreWithEmbeddings({
         "ok": [0.1, 0.2, 0.3],
         "zero": [0.0, 0.0, 0.0],
     })
-    report = await service._check_embedding_health_from_db(store, [
+    report = await service.vector_checks.check_embedding_health(store, [
         entry("ok", "Frage ok?"),
         entry("zero", "Frage zero?"),
     ])

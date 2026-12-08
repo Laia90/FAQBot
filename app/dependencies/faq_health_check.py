@@ -4,8 +4,12 @@ from app.config.settings import get_settings
 from app.config.content_settings import content_config
 from app.embeddings.ollama_provider import OllamaEmbeddingProvider
 from app.documents.faq_loader_csv import FAQLoaderCSV
-from app.vectorstores.chroma import ChromaVectorStore
 from app.tools.faq_health_check import FAQHealthCheckService
+from app.tools.faq_health_check.content_checks import ContentQualityChecks
+from app.tools.faq_health_check.progress_reporter import ProgressReporter
+from app.tools.faq_health_check.report_store import HealthCheckReportStore
+from app.tools.faq_health_check.retrieval_checks import RetrievalChecks
+from app.tools.faq_health_check.vector_checks import VectorQualityChecks
 from app.quality.ranking.reranker import Reranker
 from app.quality.ranking.intent_feature import IntentFeature
 from app.quality.ranking.keyword_feature import KeywordFeature
@@ -27,6 +31,7 @@ features =  [
     )
     ]
 _reranker = Reranker(features)
+_progress = ProgressReporter()
 
 # Factory for TempChromaStore (per request).
 def create_temp_store():
@@ -48,9 +53,11 @@ def create_importer(vector_store):
 def get_faq_health_check_service() -> FAQHealthCheckService:
     """Return the singleton FAQHealthCheckService with all dependencies injected."""
     return FAQHealthCheckService(
-        embedding_provider=_embedding_provider,
         loader=_loader,
         create_temp_store=create_temp_store,
         create_importer=create_importer,
-        reranker=_reranker,
+        retrieval_checks=RetrievalChecks(_embedding_provider, _reranker, _progress),
+        vector_checks=VectorQualityChecks(_embedding_provider, _progress),
+        content_checks=ContentQualityChecks(content_config.fragetyp_filter, _progress),
+        report_store=HealthCheckReportStore(),
     )

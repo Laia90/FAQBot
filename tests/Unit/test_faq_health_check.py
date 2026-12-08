@@ -1,10 +1,12 @@
 """Verify FAQ health-check reports for retrieval, margins, embeddings, and duplicates."""
 
 from types import SimpleNamespace
+from pathlib import Path
 
 import numpy as np
 import pytest
 
+from app.config.content_settings import content_config
 from app.documents.models import FAQDocument, FAQEntry
 from app.models.faq_health import (
     DuplicatePair,
@@ -16,6 +18,11 @@ from app.models.faq_health import (
     SelfRetrievalReport,
 )
 from app.tools.faq_health_check import FAQHealthCheckService
+from app.tools.faq_health_check.content_checks import ContentQualityChecks
+from app.tools.faq_health_check.progress_reporter import ProgressReporter
+from app.tools.faq_health_check.report_store import HealthCheckReportStore
+from app.tools.faq_health_check.retrieval_checks import RetrievalChecks
+from app.tools.faq_health_check.vector_checks import VectorQualityChecks
 from app.vectorstores.models import SearchResult
 
 
@@ -79,13 +86,16 @@ def result(
 
 
 def service(embeddings: dict[str, list[float]]) -> FAQHealthCheckService:
+    provider = FakeEmbeddingProvider(embeddings)
+    progress = ProgressReporter(enabled=False)
     return FAQHealthCheckService(
-        embedding_provider=FakeEmbeddingProvider(embeddings),
         loader=SimpleNamespace(),
         create_temp_store=lambda: SimpleNamespace(),
         create_importer=lambda _store: SimpleNamespace(),
-        reranker=FakeReranker(),
-        live_progress=False,
+        retrieval_checks=RetrievalChecks(provider, FakeReranker(), progress),
+        vector_checks=VectorQualityChecks(provider, progress),
+        content_checks=ContentQualityChecks(content_config.fragetyp_filter, progress),
+        report_store=HealthCheckReportStore(output_dir=Path("unused")),
     )
 
 
@@ -100,7 +110,7 @@ async def test_self_retrieval_reports_missing_entries() -> None:
         }
     )
 
-    report = await checker._check_self_retrieval(store, entries)
+    report = await checker.retrieval_checks.check_self_retrieval(store, entries)
 
     assert report.total_documents == 2
     assert report.passed_count == 1
@@ -134,7 +144,7 @@ async def test_retrieval_margin_report_contains_close_candidates() -> None:
         }
     )
 
-    report = await checker._analyze_retrieval_margins_from_queries(
+    report = await checker.retrieval_checks.analyze_retrieval_margins(
         store,
         [faq_entry, first_entry, second_entry],
     )
@@ -164,7 +174,7 @@ async def test_embedding_health_detects_nan_zero_and_extreme_values() -> None:
         }
     )
 
-    report = await checker._check_embedding_health_from_db(
+    report = await checker.vector_checks.check_embedding_health(
         FakeStore(ids=[str(index) for index in range(8)]),
         entries,
     )
@@ -201,7 +211,7 @@ async def test_duplicate_detection_marks_different_intents_as_separable(
         }
     )
 
-    report = await checker._detect_duplicates_in_store(FakeStore(), entries)
+    report = await checker.vector_checks.detect_duplicates(FakeStore(), entries)
 
     assert report.affected_count == 2
     assert len(report.duplicate_pairs) == 1
@@ -213,9 +223,41 @@ async def test_duplicate_detection_marks_different_intents_as_separable(
 
 
 @pytest.mark.asyncio
-async def test_run_qa_checks_aggregates_failed_reports() -> None:
+async def test_run_qa_aggregates_failed_reports() -> None:
+    class Loader:
+        async def load(self, file_path: str) -> FAQDocument:
+            return FAQDocument(
+                id="source",
+                source=file_path,
+                entries=[entry("entry", "Question")],
+            )
+
+    class TempStore(FakeStore):
+        async def close(self) -> None:
+            pass
+
+    class Importer:
+        async def import_data(
+            self,
+            faq_document: FAQDocument,
+            stamp_source: bool,
+        ) -> None:
+            assert faq_document.entries
+            assert stamp_source is False
+
     checker = service({})
-    checker._check_self_retrieval = lambda *_args: _return(
+    checker.loader = Loader()
+    checker.create_temp_store = TempStore
+    checker.create_importer = lambda _store: Importer()
+    checker.report_store = SimpleNamespace(
+        compute_config_fingerprint=lambda: None,
+        source_fingerprint=lambda _entry_ids: "source-fingerprint",
+        load_cached_report=lambda *_args: None,
+        stamp_report_version_info=lambda *_args: None,
+        write_health_check_to_file=lambda **_kwargs: Path("health-check.json"),
+        record_health_check_in_db=lambda *_args: None,
+    )
+    checker.retrieval_checks.check_self_retrieval = lambda *_args: _return(
         SelfRetrievalReport(
             total_documents=1,
             passed_count=0,
@@ -223,7 +265,7 @@ async def test_run_qa_checks_aggregates_failed_reports() -> None:
             failed_entries=[SelfRetrievalFailure(id="entry", question="Question")],
         )
     )
-    checker._analyze_retrieval_margins_from_queries = lambda *_args: _return(
+    checker.retrieval_checks.analyze_retrieval_margins = lambda *_args: _return(
         RetrievalMarginReport(
             avg_margin=0.05,
             min_margin=0.05,
@@ -243,7 +285,7 @@ async def test_run_qa_checks_aggregates_failed_reports() -> None:
             ],
         )
     )
-    checker._check_embedding_health_from_db = lambda *_args: _return(
+    checker.vector_checks.check_embedding_health = lambda *_args: _return(
         EmbeddingHealthReport(
             total_vectors=1,
             nan_count=1,
@@ -253,7 +295,7 @@ async def test_run_qa_checks_aggregates_failed_reports() -> None:
             unhealthy_ids=["entry"],
         )
     )
-    checker._detect_duplicates_in_store = lambda *_args: _return(
+    checker.vector_checks.detect_duplicates = lambda *_args: _return(
         DuplicateReport(
             duplicate_pairs=[
                 DuplicatePair(
@@ -268,7 +310,7 @@ async def test_run_qa_checks_aggregates_failed_reports() -> None:
         )
     )
 
-    report = await checker._run_qa_checks(FakeStore(), [entry("entry", "Question")])
+    report = await checker.run_qa("source.csv")
 
     assert report.status == "FAIL"
     # 4 harte Checks + Keyword-Hygiene-WARN (Entry ohne Keywords) = 5.
@@ -290,14 +332,10 @@ async def test_run_qa_fails_empty_faq_and_always_closes_temp_store() -> None:
             self.closed = True
 
     temp_store = TempStore()
-    checker = FAQHealthCheckService(
-        embedding_provider=FakeEmbeddingProvider({}),
-        loader=EmptyLoader(),
-        create_temp_store=lambda: temp_store,
-        create_importer=lambda _store: pytest.fail("empty FAQ must not be imported"),
-        reranker=FakeReranker(),
-        live_progress=False,
-    )
+    checker = service({})
+    checker.loader = EmptyLoader()
+    checker.create_temp_store = lambda: temp_store
+    checker.create_importer = lambda _store: pytest.fail("empty FAQ must not be imported")
 
     report = await checker.run_qa("empty.csv")
 
