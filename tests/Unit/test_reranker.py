@@ -1,10 +1,12 @@
 """Verify decision-feature priming, prompt-specific scores, and candidate ordering."""
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 
 from app.config.content_settings import content_config
+from app.quality.providers.decision.models import DecisionResult
 from app.quality.ranking.decision_model_feature import DecisionModelFeature
 from app.quality.ranking.dm_single_feature import DMSingleFeature
 from app.quality.ranking.reranker import Reranker
@@ -35,6 +37,28 @@ class FakeDecisionProvider:
         }
 
 
+class EchoingDecisionProvider:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, str], dict[str, list[str]]]] = []
+
+    async def decide(
+        self,
+        query: str,
+        questions: dict[str, str],
+        choices: dict[str, list[str]],
+    ) -> dict[str, DecisionResult]:
+        self.calls.append((query, questions, choices))
+        await asyncio.sleep(0)
+        value = 0.2 if query == "left query" else 0.8
+        return {
+            name: DecisionResult(
+                probabilities={choice: value for choice in choices[name]},
+                confidence=1.0,
+            )
+            for name in questions
+        }
+
+
 def candidate(candidate_id: str, content: str, score: float) -> SearchResult:
     return SearchResult(
         id=candidate_id,
@@ -42,6 +66,97 @@ def candidate(candidate_id: str, content: str, score: float) -> SearchResult:
         score=score,
         metadata={},
     )
+
+
+@pytest.mark.asyncio
+async def test_decision_cache_is_reprimed_when_candidates_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        content_config,
+        "decision_model_prompts",
+        {"intent_match": "prompt"},
+    )
+    provider = EchoingDecisionProvider()
+    feature = DecisionModelFeature(weight=0.0, decision_provider=provider)
+    first = candidate("first", "first content", 0.4)
+    second = candidate("second", "second content", 0.5)
+
+    await feature.prime_cache(
+        "same query",
+        [first],
+        questions=["intent_match"],
+    )
+    await feature.prime_cache(
+        "same query",
+        [second],
+        questions=["intent_match"],
+    )
+
+    assert len(provider.calls) == 2
+    assert provider.calls[1][2] == {"intent_match": ["second content"]}
+    assert feature.score("same query", second) == {"intent_match": 0.8}
+
+
+@pytest.mark.asyncio
+async def test_decision_cache_is_reprimed_when_prompt_selection_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        content_config,
+        "decision_model_prompts",
+        {"intent_match": "prompt one", "answer_match": "prompt two"},
+    )
+    provider = EchoingDecisionProvider()
+    feature = DecisionModelFeature(weight=0.0, decision_provider=provider)
+    candidate_ = candidate("one", "candidate content", 0.4)
+
+    await feature.prime_cache(
+        "same query",
+        [candidate_],
+        questions=["intent_match"],
+    )
+    await feature.prime_cache(
+        "same query",
+        [candidate_],
+        questions=["answer_match"],
+    )
+
+    assert len(provider.calls) == 2
+    assert provider.calls[1][1] == {"answer_match": "prompt two"}
+    assert feature.score("same query", candidate_) == {"answer_match": 0.8}
+
+
+@pytest.mark.asyncio
+async def test_parallel_reranks_keep_decision_scores_isolated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        content_config,
+        "decision_model_prompts",
+        {"intent_match": "prompt"},
+    )
+    provider = EchoingDecisionProvider()
+    decision_feature = DecisionModelFeature(weight=0.0, decision_provider=provider)
+    reranker = Reranker(
+        features=[
+            DMSingleFeature(
+                name="intent_match",
+                weight=1.0,
+                parent_feature=decision_feature,
+            )
+        ],
+        dm_feature=decision_feature,
+    )
+
+    left, right = await asyncio.gather(
+        reranker.rerank([candidate("left", "left content", 0.0)], "left query"),
+        reranker.rerank([candidate("right", "right content", 0.0)], "right query"),
+    )
+
+    assert left[0][0].score == pytest.approx(0.2)
+    assert right[0][0].score == pytest.approx(0.8)
+    assert len(provider.calls) == 2
 
 
 @pytest.mark.asyncio

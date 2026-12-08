@@ -1,3 +1,4 @@
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from app.config.content_settings import content_config
@@ -7,6 +8,14 @@ from app.vectorstores.models import SearchResult
 from app.quality.providers.decision.base import DecisionProvider
 
 
+@dataclass(frozen=True, slots=True)
+class _DecisionCacheEntry:
+    query: str
+    candidates: tuple[tuple[str, str], ...]
+    prompts: tuple[tuple[str, str], ...]
+    scores: dict[str, DecisionResult]
+
+
 @dataclass(slots=True)
 class DecisionModelFeature(RankingFeature):
     """
@@ -14,10 +23,12 @@ class DecisionModelFeature(RankingFeature):
     """
     decision_provider: DecisionProvider
     
-    # Cache results so the model is not called repeatedly for the same query
-    # while scoring each candidate.
-    _last_query: str | None = field(default=None, init=False)
-    _cached_scores: dict[str, DecisionResult] | None = field(default=None, init=False)
+    # The runtime reranker is shared, so cache state must stay task-local.
+    _cache: ContextVar[_DecisionCacheEntry | None] = field(
+        default_factory=lambda: ContextVar("decision_model_feature_cache"),
+        init=False,
+        repr=False,
+    )
 
     async def prime_cache(
         self,
@@ -28,7 +39,7 @@ class DecisionModelFeature(RankingFeature):
         """
         Populate the cache asynchronously for the complete candidate list.
         The async orchestrator must call this before the synchronous scoring loop.
-        Idempotent per query — repeated primes for the same query are no-ops.
+        Identical inputs within the current task reuse the cached result.
 
         ``questions`` schränkt den DM-Call auf diese Prompts ein (Live-Betrieb:
         nur die aktiven Prompts, deren Gewicht != 0 ist — mehr Requests im Call
@@ -36,30 +47,58 @@ class DecisionModelFeature(RankingFeature):
         Prompts — so primt der Eval-Cache-Build gewichtsunabhängig das volle
         Set (siehe eval_lib.build_cache).
         """
-        if self._last_query == query and self._cached_scores is not None:
-            return
-        self._last_query = query
-
-        # Extract the candidate text used as a decision choice.
-        candidate_texts = [cand.content for cand in all_candidates]
-
-        if not candidate_texts:
-            self._cached_scores = {}
-            return
-
         if questions is None:
-            questions = list(content_config.decision_model_prompts)
+            question_names = list(content_config.decision_model_prompts)
         else:
-            questions = [name for name in content_config.decision_model_prompts
-                         if name in set(questions)]
+            requested_questions = set(questions)
+            question_names = [
+                name
+                for name in content_config.decision_model_prompts
+                if name in requested_questions
+            ]
+
+        candidates = tuple((cand.id, cand.content) for cand in all_candidates)
+        prompts = tuple(
+            (name, content_config.decision_model_prompts[name])
+            for name in question_names
+        )
+        cached = self._cache.get(None)
+        if (
+            cached is not None
+            and cached.query == query
+            and cached.candidates == candidates
+            and cached.prompts == prompts
+        ):
+            return
+
+        if not candidates:
+            self._cache.set(
+                _DecisionCacheEntry(
+                    query=query,
+                    candidates=candidates,
+                    prompts=prompts,
+                    scores={},
+                )
+            )
+            return
 
         # Make one asynchronous inference call for all candidates and
         # prompts; every prompt shares the same candidate choices.
-        self._cached_scores = await self.decision_provider.decide(
+        scores = await self.decision_provider.decide(
             query=query,
-            questions={name: content_config.decision_model_prompts[name]
-                       for name in questions},
-            choices={name: candidate_texts for name in questions},
+            questions=dict(prompts),
+            choices={
+                name: [content for _, content in candidates]
+                for name, _ in prompts
+            },
+        )
+        self._cache.set(
+            _DecisionCacheEntry(
+                query=query,
+                candidates=candidates,
+                prompts=prompts,
+                scores=scores,
+            )
         )
 
     def score(self, query: str, candidate: SearchResult) -> dict[str, float]:
@@ -71,10 +110,11 @@ class DecisionModelFeature(RankingFeature):
         neutrale 0.0. Kein float-Fallback: score() hat einen festen
         Rückgabevertrag (dict).
         """
-        if self._last_query != query or self._cached_scores is None:
+        cached = self._cache.get(None)
+        if cached is None or cached.query != query:
             return {}
 
         return {
-            name: self._cached_scores[name].probabilities[candidate.content]
-            for name in self._cached_scores.keys()
+            name: result.probabilities[candidate.content]
+            for name, result in cached.scores.items()
         }
