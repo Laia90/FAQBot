@@ -80,7 +80,9 @@ bash start.sh
 
 `setup` ist idempotent: bestehende `.env` und venv bleiben erhalten, der
 Seed wird nur bei fehlender `runs.db` übernommen, und der
-Installations-Check (Abschnitt 3) läuft bei jedem Aufruf.
+Installations-Check (Abschnitt 3) läuft bei jedem Aufruf. Länger laufende
+Setup-Schritte zeigen ihren Status und die verstrichene Zeit; native
+Ausgaben der Unterprogramme werden weiterhin angezeigt.
 
 ## 3. Update statt Neuinstallation
 
@@ -142,6 +144,10 @@ landet als **`runs.db.candidate`** — die bestehende
 `eval/output/demo-seed/runs.db` wird nie überschrieben. Freigabe =
 Kandidat prüfen (`compare --tag Seed` bzw. Dashboard), dann manuell
 umbenennen und das Paket neu bauen.
+
+Länger laufende Indexierungs-, Eval- und Loadtest-Schritte melden ihren
+Status samt Laufzeit; beim optionalen Serverstart wird die Wartezeit bis zur
+Bereitschaft angezeigt.
 
 Erster echter Lauf: prüfen, dass der `config_hash` des Seed-Laufs zur
 Paket-`.env` passt (Referenz-Konfiguration ist `.env.example`; beim

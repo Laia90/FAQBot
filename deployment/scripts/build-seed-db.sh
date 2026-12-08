@@ -195,6 +195,52 @@ run_cmd() {
   fi
 }
 
+run_with_status() {
+  local activity="$1"
+  shift
+  if [ "$DRY_RUN" -eq 1 ]; then
+    run_cmd "$@"
+    return
+  fi
+
+  local started="$SECONDS"
+  local parent_pid="$BASHPID"
+  local command_status=0
+  local elapsed=0
+  local monitor_pid
+
+  printf '[%s] gestartet\n' "$activity"
+  (
+    timer_pid=""
+    trap 'if [ -n "$timer_pid" ]; then kill "$timer_pid" 2>/dev/null || true; fi; exit 0' TERM
+    while kill -0 "$parent_pid" 2>/dev/null; do
+      sleep 10 &
+      timer_pid=$!
+      wait "$timer_pid" || true
+      timer_pid=""
+      if kill -0 "$parent_pid" 2>/dev/null; then
+        elapsed=$((SECONDS - started))
+        printf '[%s] läuft noch seit %02d:%02d\n' \
+          "$activity" "$((elapsed / 60))" "$((elapsed % 60))"
+      fi
+    done
+  ) &
+  monitor_pid=$!
+
+  "$@" || command_status=$?
+  kill "$monitor_pid" 2>/dev/null || true
+  wait "$monitor_pid" 2>/dev/null || true
+
+  elapsed=$((SECONDS - started))
+  if [ "$command_status" -ne 0 ]; then
+    printf '[%s] fehlgeschlagen nach %02d:%02d\n' \
+      "$activity" "$((elapsed / 60))" "$((elapsed % 60))" >&2
+    return "$command_status"
+  fi
+  printf '[%s] abgeschlossen nach %02d:%02d\n' \
+    "$activity" "$((elapsed / 60))" "$((elapsed % 60))"
+}
+
 echo "Workspace: $WORKSPACE"
 echo "Seed-DB (Ziel): $OUT_PATH"
 echo "Referenz-Konfig: $CONFIG_FILE"
@@ -210,7 +256,7 @@ echo "=== 1/3 FAQ indexieren ==="
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "  (dry-run) $PYTHON -c 'import asyncio; from app.dependencies.db_update import update_service; asyncio.run(update_service.update_database())'"
 else
-  (cd "$REPOSITORY_ROOT" && run_cmd "$PYTHON" -c 'import asyncio; from app.dependencies.db_update import update_service; asyncio.run(update_service.update_database())')
+  (cd "$REPOSITORY_ROOT" && run_with_status "FAQ indexieren" "$PYTHON" -c 'import asyncio; from app.dependencies.db_update import update_service; asyncio.run(update_service.update_database())')
 fi
 
 # ----------------------------------------
@@ -218,7 +264,7 @@ fi
 # ----------------------------------------
 echo ""
 echo "=== 2/3 Quality-Eval ==="
-(cd "$REPOSITORY_ROOT" && run_cmd "$PYTHON" -m evaluation.evaluate --mode quality --profile "$PROFILE" --tag "$TAG" --note "$NOTE")
+(cd "$REPOSITORY_ROOT" && run_with_status "Quality-Eval ausführen" "$PYTHON" -m evaluation.evaluate --mode quality --profile "$PROFILE" --tag "$TAG" --note "$NOTE")
 
 # ----------------------------------------
 # 3/3 Optional: Quick-Loadtest gegen temporär gestarteten Server
@@ -240,13 +286,16 @@ if [ "$WITH_LOADTEST" -eq 1 ]; then
     (cd "$REPOSITORY_ROOT" && "$PYTHON" -m uvicorn app.main:app --host 127.0.0.1 --port 8000) &
     SERVER_PID=$!
     READY=0
-    for _ in $(seq 1 60); do
+    for attempt in $(seq 1 60); do
       sleep 1
       kill -0 "$SERVER_PID" 2>/dev/null || break
       if (exec 3<>"/dev/tcp/127.0.0.1/8000") 2>/dev/null; then
         exec 3>&- 3<&- || true
         READY=1
         break
+      fi
+      if [ $((attempt % 10)) -eq 0 ]; then
+        printf '[Lokalen Server starten] warte seit %02d Sekunden auf Port 8000\n' "$attempt"
       fi
     done
     if [ "$READY" -ne 1 ]; then
@@ -255,7 +304,7 @@ if [ "$WITH_LOADTEST" -eq 1 ]; then
       exit 1
     fi
     LOAD_ERR=0
-    (cd "$REPOSITORY_ROOT" && "$PYTHON" -m evaluation.request_looper --endpoint quick --threads "$LOADTEST_THREADS" --repeats "$LOADTEST_REPEATS") || LOAD_ERR=1
+    (cd "$REPOSITORY_ROOT" && run_with_status "Quick-Loadtest ausführen" "$PYTHON" -m evaluation.request_looper --endpoint quick --threads "$LOADTEST_THREADS" --repeats "$LOADTEST_REPEATS") || LOAD_ERR=1
     cleanup_server
     if [ "$LOAD_ERR" -ne 0 ]; then
       echo "Loadtest fehlgeschlagen." >&2

@@ -144,6 +144,60 @@ function Write-Step {
     Write-Host "=== $Message ==="
 }
 
+function Invoke-WithProgress {
+    param(
+        [string]$Activity,
+        [string]$Executable,
+        [string[]]$Arguments,
+        [string]$FailureMessage
+    )
+
+    $SerializedArguments = ConvertTo-Json -InputObject @($Arguments) -Compress
+    $Job = Start-Job -ArgumentList $Executable, $SerializedArguments, $RepositoryRoot -ScriptBlock {
+        param($Command, $ArgumentsJson, $WorkingDirectory)
+        Set-Location -LiteralPath $WorkingDirectory
+        $CommandArguments = @(ConvertFrom-Json -InputObject $ArgumentsJson)
+        & $Command @CommandArguments 2>&1
+        [pscustomobject]@{ ProgressExitCode = $LASTEXITCODE }
+    }
+    $Timer = [System.Diagnostics.Stopwatch]::StartNew()
+    $ExitCode = $null
+
+    try {
+        while ($Job.State -eq 'Running' -or $Job.HasMoreData) {
+            foreach ($Output in Receive-Job -Job $Job) {
+                if ($Output.PSObject.Properties['ProgressExitCode']) {
+                    $ExitCode = [int]$Output.ProgressExitCode
+                } else {
+                    Write-Host $Output
+                }
+            }
+            if ($Job.State -eq 'Running') {
+                Write-Progress -Activity $Activity -Status ("läuft seit {0:hh\:mm\:ss}" -f $Timer.Elapsed)
+                Start-Sleep -Milliseconds 500
+            }
+        }
+
+        if ($Job.State -eq 'Failed') {
+            Receive-Job -Job $Job -ErrorAction Stop | Out-Null
+        }
+        if ($null -eq $ExitCode) {
+            throw "Der Prozess für '$Activity' hat keinen Exit-Code geliefert."
+        }
+    } finally {
+        $Timer.Stop()
+        Write-Progress -Activity $Activity -Completed
+        if ($Job.State -eq 'Running') {
+            Stop-Job -Job $Job
+        }
+        Remove-Job -Job $Job -Force
+    }
+
+    if ($ExitCode -ne 0) {
+        throw $FailureMessage
+    }
+}
+
 try {
     Write-Host "Workspace: $Workspace"
     Write-Host "Seed-DB (Ziel): $OutPath"
@@ -161,14 +215,9 @@ try {
         Write-Host "  (dry-run) $Python -c `"$ImportCommand`""
     }
     else {
-        Push-Location $RepositoryRoot
-        try {
-            & $Python -c $ImportCommand
-            if ($LASTEXITCODE -ne 0) { throw 'FAQ-Indexierung fehlgeschlagen (läuft Ollama mit dem Embedding-Modell?).' }
-        }
-        finally {
-            Pop-Location
-        }
+        Invoke-WithProgress -Activity 'FAQ indexieren' `
+            -Executable $Python -Arguments @('-c', $ImportCommand) `
+            -FailureMessage 'FAQ-Indexierung fehlgeschlagen (läuft Ollama mit dem Embedding-Modell?).'
     }
 
     # --------------------------------------------
@@ -181,14 +230,9 @@ try {
         Write-Host "  (dry-run) $Python $($EvalArgs -join ' ')"
     }
     else {
-        Push-Location $RepositoryRoot
-        try {
-            & $Python @EvalArgs
-            if ($LASTEXITCODE -ne 0) { throw 'Quality-Eval fehlgeschlagen.' }
-        }
-        finally {
-            Pop-Location
-        }
+        Invoke-WithProgress -Activity 'Quality-Eval ausführen' `
+            -Executable $Python -Arguments $EvalArgs `
+            -FailureMessage 'Quality-Eval fehlgeschlagen.'
     }
 
     # --------------------------------------------
@@ -213,6 +257,9 @@ try {
             $Ready = $false
             foreach ($Attempt in 1..60) {
                 Start-Sleep -Milliseconds 1000
+                Write-Progress -Activity 'Lokalen Server starten' `
+                    -Status ("Warte auf Port 8000 ({0}/60 s)" -f $Attempt) `
+                    -PercentComplete ([int](100 * $Attempt / 60))
                 if ($ServerProcess.HasExited) { break }
                 $Probe = New-Object Net.Sockets.TcpClient
                 try {
@@ -227,6 +274,7 @@ try {
                 }
                 if ($Ready) { break }
             }
+            Write-Progress -Activity 'Lokalen Server starten' -Completed
             if (-not $Ready) {
                 if (-not $ServerProcess.HasExited) { Stop-Process -Id $ServerProcess.Id -Force }
                 throw 'Server wurde nicht rechtzeitig bereit (Port 8000).'
@@ -240,14 +288,9 @@ try {
                 Write-Host "  (dry-run) $Python $($LoopArgs -join ' ')"
             }
             else {
-                Push-Location $RepositoryRoot
-                try {
-                    & $Python @LoopArgs
-                    if ($LASTEXITCODE -ne 0) { throw 'Loadtest fehlgeschlagen.' }
-                }
-                finally {
-                    Pop-Location
-                }
+                Invoke-WithProgress -Activity 'Quick-Loadtest ausführen' `
+                    -Executable $Python -Arguments $LoopArgs `
+                    -FailureMessage 'Loadtest fehlgeschlagen.'
             }
         }
         finally {

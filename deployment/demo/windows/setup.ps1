@@ -11,6 +11,60 @@ $ErrorActionPreference = 'Stop'
 $ProjectRoot = $PSScriptRoot
 Push-Location $ProjectRoot
 
+function Invoke-WithProgress {
+    param(
+        [string]$Activity,
+        [string]$Executable,
+        [string[]]$Arguments,
+        [string]$FailureMessage
+    )
+
+    $SerializedArguments = ConvertTo-Json -InputObject @($Arguments) -Compress
+    $Job = Start-Job -ArgumentList $Executable, $SerializedArguments, $ProjectRoot -ScriptBlock {
+        param($Command, $ArgumentsJson, $WorkingDirectory)
+        Set-Location -LiteralPath $WorkingDirectory
+        $CommandArguments = @(ConvertFrom-Json -InputObject $ArgumentsJson)
+        & $Command @CommandArguments 2>&1
+        [pscustomobject]@{ ProgressExitCode = $LASTEXITCODE }
+    }
+    $Timer = [System.Diagnostics.Stopwatch]::StartNew()
+    $ExitCode = $null
+
+    try {
+        while ($Job.State -eq 'Running' -or $Job.HasMoreData) {
+            foreach ($Output in Receive-Job -Job $Job) {
+                if ($Output.PSObject.Properties['ProgressExitCode']) {
+                    $ExitCode = [int]$Output.ProgressExitCode
+                } else {
+                    Write-Host $Output
+                }
+            }
+            if ($Job.State -eq 'Running') {
+                Write-Progress -Activity $Activity -Status ("läuft seit {0:hh\:mm\:ss}" -f $Timer.Elapsed)
+                Start-Sleep -Milliseconds 500
+            }
+        }
+
+        if ($Job.State -eq 'Failed') {
+            Receive-Job -Job $Job -ErrorAction Stop | Out-Null
+        }
+        if ($null -eq $ExitCode) {
+            throw "Der Prozess für '$Activity' hat keinen Exit-Code geliefert."
+        }
+    } finally {
+        $Timer.Stop()
+        Write-Progress -Activity $Activity -Completed
+        if ($Job.State -eq 'Running') {
+            Stop-Job -Job $Job
+        }
+        Remove-Job -Job $Job -Force
+    }
+
+    if ($ExitCode -ne 0) {
+        throw $FailureMessage
+    }
+}
+
 try {
     $BasePython = $null
     foreach ($Candidate in @('python', 'python3', 'py')) {
@@ -34,10 +88,9 @@ try {
         }
     }
 
-    & $Python -m pip install -r requirements.txt
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Installing Python dependencies failed.'
-    }
+    Invoke-WithProgress -Activity 'Python-Abhängigkeiten installieren' `
+        -Executable $Python -Arguments @('-m', 'pip', 'install', '-r', 'requirements.txt') `
+        -FailureMessage 'Installing Python dependencies failed.'
 
     if (-not (Test-Path '.env')) {
         Copy-Item '.env.example' '.env'
@@ -77,10 +130,10 @@ try {
             throw 'winget was not found. Install Ollama manually, then rerun setup.ps1.'
         }
 
-        & $Winget.Source install --id Ollama.Ollama --exact --accept-package-agreements --accept-source-agreements
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Ollama installation failed or was cancelled.'
-        }
+        Invoke-WithProgress -Activity 'Ollama installieren' `
+            -Executable $Winget.Source `
+            -Arguments @('install', '--id', 'Ollama.Ollama', '--exact', '--accept-package-agreements', '--accept-source-agreements') `
+            -FailureMessage 'Ollama installation failed or was cancelled.'
 
         $OllamaCommand = Get-Command ollama -ErrorAction SilentlyContinue
         $OllamaPath = if ($OllamaCommand) { $OllamaCommand.Source } else { $null }
@@ -105,10 +158,9 @@ try {
 
     if ($PullModels) {
         # Embedding-Modell fuer Chroma + Zentroiden (in .env.example konfiguriert).
-        & $OllamaPath pull qwen3-embedding:latest
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Downloading the qwen3-embedding model failed. Make sure Ollama is running, then retry.'
-        }
+        Invoke-WithProgress -Activity 'Embedding-Modell herunterladen' `
+            -Executable $OllamaPath -Arguments @('pull', 'qwen3-embedding:latest') `
+            -FailureMessage 'Downloading the qwen3-embedding model failed. Make sure Ollama is running, then retry.'
         # Decision-Model: im Demo-Standard aus (DECISION_MODEL_WEIGHTS=[0,0,0,0]).
         # Wer die DM-Features aktiviert, zieht zusaetzlich:
         #   ollama pull laya:322m-multilingual-bf16
@@ -120,24 +172,17 @@ try {
 
     if ($InitializeFaq) {
         $ImportCommand = 'import asyncio; from app.dependencies.db_update import update_service; asyncio.run(update_service.update_database())'
-        & $Python -c $ImportCommand
-        if ($LASTEXITCODE -ne 0) {
-            throw 'FAQ indexing failed. Check that Ollama is running and both models are available.'
-        }
+        Invoke-WithProgress -Activity 'FAQ indexieren' `
+            -Executable $Python -Arguments @('-c', $ImportCommand) `
+            -FailureMessage 'FAQ indexing failed. Check that Ollama is running and both models are available.'
     }
 
     if ($RunEval) {
         # Eigener Eval-Lauf auf der lokalen Installation: haengt den Run an die
         # lokale runs.db (bzw. erstellt sie) und aktualisiert damit das Dashboard.
-        Push-Location $ProjectRoot
-        try {
-            & $Python -m evaluation.evaluate --mode quality
-            if ($LASTEXITCODE -ne 0) {
-                throw 'Evaluation failed. Check that Ollama is running and the embedding model is available.'
-            }
-        } finally {
-            Pop-Location
-        }
+        Invoke-WithProgress -Activity 'Quality-Evaluation ausführen' `
+            -Executable $Python -Arguments @('-m', 'evaluation.evaluate', '--mode', 'quality') `
+            -FailureMessage 'Evaluation failed. Check that Ollama is running and the embedding model is available.'
     }
 
     Write-Host ''
