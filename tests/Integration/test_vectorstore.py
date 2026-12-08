@@ -33,4 +33,4 @@ async def test_vectorstore_adds_and_finds_document(tmp_path, monkeypatch) -> Non
 
     assert results
     assert any(result.content == content for result in results)
-    store.collection.delete(ids=["test-vectorstore-1"])
+    await store.delete(["test-vectorstore-1"])

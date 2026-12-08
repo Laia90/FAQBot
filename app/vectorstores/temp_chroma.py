@@ -12,8 +12,7 @@ from chromadb import PersistentClient
 
 from app.config.settings import get_settings
 from app.exceptions.vectorstore import VectorStoreError
-from app.vectorstores.base import VectorStore  # ✅ Erbt von VectorStore
-from app.vectorstores.models import SearchResult, VectorDocument
+from app.vectorstores.chroma_base import _ChromaStoreBase
 
 logger = logging.getLogger(__name__)
 
@@ -63,8 +62,11 @@ def _sweep_stale_stores(base_path: str) -> None:
         except OSError:
             logger.debug("Stale temp store %s noch gesperrt", path.name, exc_info=True)
 
-class TempChromaStore(VectorStore):  # Implements the VectorStore interface.
+class TempChromaStore(_ChromaStoreBase):
     """Temporary ChromaDB instance for QA checks implementing the VectorStore interface."""
+
+    _store_name = "temporary ChromaDB"
+    _error_context = "temporary vector store"
 
     def __init__(self, temp_path: str | None = None):
         settings = get_settings()
@@ -78,91 +80,16 @@ class TempChromaStore(VectorStore):  # Implements the VectorStore interface.
         _sweep_stale_stores(settings.CHROMA_TEMP_PATH)
         Path(self.temp_path).mkdir(parents=True, exist_ok=True)
 
-        self.client = PersistentClient(path=self.temp_path)
-        self.collection = self.client.get_or_create_collection(
+        self._client: PersistentClient | None = PersistentClient(path=self.temp_path)
+        collection = self._client.get_or_create_collection(
             name="qa-temporary",
             # Wie ChromaVectorStore: Cosine statt L2-Default (Score-Skala
             # = Cos, damit Temp-Läufe mit dem Live-Store vergleichbar sind).
             metadata={"hnsw:space": "cosine"},
         )
+        super().__init__(collection)
 
         logger.info("Initialized temporary ChromaDB at %s", self.temp_path)
-
-    async def add(
-        self,
-        documents: list[VectorDocument],
-    ) -> None:
-        """Store documents in the temporary vector store."""
-        try:
-            await asyncio.to_thread(
-                self.collection.upsert,
-                ids=[doc.id for doc in documents],
-                documents=[doc.content for doc in documents],
-                embeddings=[doc.embedding for doc in documents],
-                metadatas=[doc.metadata for doc in documents],
-            )
-            count = await asyncio.to_thread(self.collection.count)
-            logger.info("Added %d documents to temp store (total: %d)", len(documents), count)
-        except Exception as ex:
-            logger.exception("Failed to add documents to temp store")
-            raise VectorStoreError("Failed to add documents to temporary vector store.") from ex
-
-    async def search(
-        self,
-        embedding: list[float],
-        limit: int = 5,
-        intent: str = "general",
-    ) -> list[SearchResult]:
-        """Search for similar documents in the temporary vector store."""
-        try:
-            results = await asyncio.to_thread(
-                self.collection.query,
-                query_embeddings=[embedding],
-                n_results=limit,
-            )
-
-            return [
-                SearchResult(
-                    id=id_,
-                    content=document,
-                    score=1 - distance,
-                    metadata=metadata or {},
-                )
-                for id_, document, metadata, distance in zip(
-                    results["ids"][0],
-                    results["documents"][0],
-                    results["metadatas"][0],
-                    results["distances"][0],
-                )
-            ]
-        except Exception as ex:
-            logger.exception("Failed to search temp store")
-            raise VectorStoreError("Failed to search temporary vector store.") from ex
-
-    async def delete(
-        self,
-        ids: list[str],
-    ) -> None:
-        """Delete documents from the temporary vector store."""
-        try:
-            await asyncio.to_thread(
-                self.collection.delete,
-                ids=ids,
-            )
-            logger.info("Deleted %d documents from temp store", len(ids))
-        except Exception as ex:
-            logger.exception("Failed to delete documents from temp store")
-            raise VectorStoreError("Failed to delete documents from temporary vector store.") from ex
-
-    def get(self) -> dict[str, object]:
-        """Fetch the entire database."""
-        try:
-            db = self.collection.get(include=["metadatas"])
-            logger.info("Fetched all documents from temp store.")
-            return db
-        except Exception as ex:
-            logger.exception("Failed to fetch temp store database")
-            raise VectorStoreError("Failed to fetch temporary vector store database.") from ex
 
     def get_embeddings(self) -> dict[str, list[float]]:
         """Alle gespeicherten Vektoren, id -> embedding (kein Modellaufruf).
@@ -172,7 +99,7 @@ class TempChromaStore(VectorStore):  # Implements the VectorStore interface.
         statt jede Frage dutzendfach neu zu embedden.
         """
         try:
-            db = self.collection.get(include=["embeddings"])
+            db = self._active_collection.get(include=["embeddings"])
             ids = db.get("ids") or []
             # Vorsicht: `or []` auf dem Embeddings-Array wirft bei numpy
             # ("truth value of an array is ambiguous") — explizit pruefen.
@@ -202,9 +129,9 @@ class TempChromaStore(VectorStore):  # Implements the VectorStore interface.
         if self.temp_path == _CLEANED_UP:
             return
 
-        self.collection = None
-        client = self.client
-        self.client = None
+        self._collection = None
+        client = self._client
+        self._client = None
         try:
             # Ohne stop() laufen chroma-interne Hintergrund-Threads weiter
             # und halten die Handles auf data_level0.bin & Co. — der

@@ -46,7 +46,9 @@ async def test_temp_chroma_wraps_backend_errors_as_vector_store_errors(
     def fail_upsert(**kwargs) -> None:
         raise error
 
-    store.collection.upsert = fail_upsert
+    collection = store._collection
+    assert collection is not None
+    collection.upsert = fail_upsert
 
     with pytest.raises(VectorStoreError) as raised:
         await store.add(
