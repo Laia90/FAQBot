@@ -7,6 +7,7 @@ Dieses README ist der Einstieg für Betrieb und Weiterentwicklung. Detaillierte 
 - [Einrichtung und Betrieb](docs/betrieb.md)
 - [Anleitung IT (normaler Betrieb, Updates, Backup)](docs/anleitung-it-betrieb.md)
 - [Konfiguration](docs/konfiguration.md)
+- [Datenschutz und Datenminimierung](docs/datenschutz-und-datenminimierung.md)
 - [FAQ-Wissensbasis](docs/wissensbasis.md)
 - [Tests und Entwicklung](docs/entwicklung-und-tests.md)
 - [Evaluation und Tuning](docs/evaluation.md)

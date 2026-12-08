@@ -158,7 +158,7 @@ class Settings(BaseSettings):
     INSTRUCTION_MATCH_BONUS: float = 0.15
     INSTRUCTION_MATCH_PENALTY: float = 0.10
 
-    ENABLE_PROFILER: bool = True
+    ENABLE_PROFILER: bool = False
     PROFILER_SAMPLE_RATE: float = 0.1
     PROFILER_OUTPUT_PATH: str = "../eval/output/Loadtest/load-profiler.html"
     PROFILER_OUTPUT_FORMAT: str = "html"

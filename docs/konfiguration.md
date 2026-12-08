@@ -17,7 +17,7 @@ Die Laufzeitkonfiguration kommt aus Umgebungsvariablen und der `.env`-Datei. Das
 | `FAQ_INPUT_FILE` | Eingabe-CSV für FAQ-Import und Health Check | `../data/DB-Input/Tabelle_Chatbotfragen.csv` |
 | `CONTENT_CONFIG_FILE` | YAML-Datei für Texte, Filter und Prompts | `./content_config.yaml` |
 | `OLLAMA_KEEP_ALIVE` | Wie lange Ollama Modelle geladen hält (`-1` = dauerhaft) | `-1` |
-| `NUMBER_OF_TURNS` | Maximale Gesprächshistorie in Turns | `5` |
+| `NUMBER_OF_TURNS` | Maximale Gesprächshistorie in vollständigen Turns (jeweils eine User- und eine Assistant-Nachricht); `0` deaktiviert Conversation-Historie (die aktuelle Anfrage wird nur für die Antwortverarbeitung verwendet und danach nicht im Repository behalten) | `5` |
 | `EMBEDDING_MODEL` | Embedding-Modell; Wechsel erfordert DB- **und** Zentroid-Rebuild | `qwen3-embedding:latest` (Code-Default in `settings.py`: `nomic-embed-text`) |
 | `EMBEDDING_QUERY_INSTRUCTION` | Override für die Query-Task-Instruktion (Qwen3, asymmetrisches Retrieval). Nicht-leer = überschreibt die `content_config.yaml`; der Wert wird **nur** auf Query-Embeddings angewendet (KB-Embeddings uninstruiert → kein DB-Rebuild). Sonderwert `off` = erzwingt "aus" auch bei gesetztem YAML-Wert (für A/B-Arme). Leer = der `content_config.yaml`-Wert gilt (auch: aus). Änderung der **effektiven** Instruktion = Hard Signal → Eval-Cache-Rebuild | leer (YAML-Wert gilt, Standard dort: aus) |
 | `DB_PATH` | Persistenter Chroma-Speicher (Chroma-Ordner und Zentroiden) | `../data/chroma` |
@@ -52,13 +52,34 @@ Die Laufzeitkonfiguration kommt aus Umgebungsvariablen und der `.env`-Datei. Das
 | `INSTRUCTION_MATCH_MARGIN` | Neutralzone um die Schwelle | `0.02` |
 | `INSTRUCTION_MATCH_BONUS` | Bonus bei Match (Cos ≥ Schwelle + Margin) | `0.15` |
 | `INSTRUCTION_MATCH_PENALTY` | Malus bei Mismatch (Cos ≤ Schwelle − Margin) | `0.10` |
-| `ENABLE_PROFILER` | Profiler aktivieren | `true` im Code-Default |
+| `QUERY_LOGGING` | Query-Logging: `off`, `suspicious` oder `on` | `off` |
+| `QUERY_LOG_FILE` | Datei für explizite Query-Logs (JSONL) | `./logs/queries.jsonl` |
+| `ENABLE_PROFILER` | Profiler aktivieren | `false` |
 | `PROFILER_SAMPLE_RATE` | Anteil der profilierten Requests | `0.1` |
-| `PROFILER_OUTPUT_PATH` | Zieldatei für Profiler-Ausgabe | `./load-profiler.html` |
+| `PROFILER_OUTPUT_PATH` | Zieldatei für Profiler-Ausgabe | `../eval/output/Loadtest/load-profiler.html` (Code-Default; `.env.example` überschreibt diesen Wert) |
 | `PROFILER_OUTPUT_FORMAT` | Ausgabeformat | `html` |
 | `PROFILER_RUN_ID` | Optionale ID für einen Profiling-Lauf | nicht gesetzt |
 
 Die tatsächlichen Laufzeitwerte können durch `.env` oder Prozess-Umgebungsvariablen überschrieben werden. Im Demo-Paket sind `FAQ_INPUT_FILE=./data/faq.csv` und `DB_PATH=./data/chroma` passend zur Paketstruktur. Für den Quellcode-Checkout sind im Standardlayout typischerweise `FAQ_INPUT_FILE=../data/DB-Input/Tabelle_Chatbotfragen.csv` und `DB_PATH=../data/chroma` erforderlich. Überprüfe die Werte nach Änderungen an den Prompt-Einträgen.
+
+### Query-Logging und Profiler
+
+`QUERY_LOGGING=off` ist der datensparsame Standard und schreibt keine Fragen
+in die Query-Log-Datei. `suspicious` schreibt nur vom Query-Vorfilter markierte
+Fragen; `on` schreibt alle Fragen. Beide Modi enthalten den vollständigen
+Fragetext und sind daher nur für kontrollierte Tests mit synthetischen oder
+freigegebenen Testdaten gedacht. Für produktive Installationen `off` verwenden
+und Laufzeitwerte aus `.env` und Prozessumgebung prüfen.
+
+Der Profiler ist standardmäßig deaktiviert. Wenn er für interne Messungen
+gezielt eingeschaltet wird, erfasst er Messdaten pro Request sowie optional
+Prozessressourcen. Zu den Request-Metadaten gehören Endpunkt, Status,
+Laufzeit und IDs aus den Headern `X-Run-ID`, `X-Case-ID` und `X-Request-ID`;
+der Profiler speichert keinen Nachrichten- oder Fragetext. Profiler-Dateien
+dennoch zugriffsbeschränkt ablegen und nach der Auswertung löschen.
+
+Weitere Hinweise zur Datenminimierung und zum datenschutzbewussten Betrieb
+stehen in [Datenschutz und Datenminimierung](datenschutz-und-datenminimierung.md).
 
 ### Score-Skala der Chroma-Collection (Cosine)
 

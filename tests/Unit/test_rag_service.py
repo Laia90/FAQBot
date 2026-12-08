@@ -1,7 +1,9 @@
 """Test RAG filtering, quick-answer acceptance, fallback behavior, and formatting."""
 
-import pytest
+import logging
 from pathlib import Path
+
+import pytest
 
 from app.quality.answerability.answerability_gate import AnswerabilityGate
 from app.quality.ranking.reranker import Reranker
@@ -91,6 +93,7 @@ async def test_retrieve_trims_beyond_relevance_window(monkeypatch) -> None:
 
     # ContextGate-Semantik: Fenster = Top 0.9 - 0.1 → nur 0.9 bleibt;
     # 0.6 landet nicht über den Floor-Rückweg im Kontext.
+    assert context.query == "Frage"
     assert [document.score for document in context.documents] == [0.9]
     assert context.context_decision is not None
     assert context.context_decision.accepted is True
@@ -171,6 +174,7 @@ async def test_quick_retrieve_returns_fallback_for_ambiguous_results(
 
 def test_rag_context_formats_documents() -> None:
     context = RagContext(
+        query="Question",
         documents=[
             result(0.876),
         ],
@@ -213,3 +217,18 @@ async def test_quick_retrieve_returns_fallback_without_candidates(monkeypatch) -
     answer = await service.quick_retrieve("Frage")
 
     assert answer == content_config.standard_fallback
+
+
+@pytest.mark.asyncio
+async def test_retrieval_logs_do_not_include_question_text(
+    monkeypatch,
+    caplog,
+) -> None:
+    service = create_service(monkeypatch, [result(0.9)])
+    question = "sensitive-question-marker"
+
+    with caplog.at_level(logging.INFO, logger="app.services.rag_service"):
+        await service.quick_retrieve(question)
+        await service.retrieve(question)
+
+    assert question not in caplog.text

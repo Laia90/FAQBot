@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 class RagContext(BaseModel):
     """Retrieved documents prepared as context for the language model."""
 
+    query: str
     documents: list[SearchResult]
     # Entscheidung des ContextGate des generativen Pfads (None = Gate nicht
     # gelaufen, z. B. in Tests). ``documents`` ist bei Hart-Reject leer.
@@ -116,7 +117,6 @@ class RagService:
         ``details=True`` liefert zusätzlich Quellen-Felder aus der
         Gate-Entscheidung (für Kanal-Karten); schließt ``eval`` aus.
         """
-        logger.info("Retrieving top document for question: %s", question)
         answer = self.content_config.standard_fallback
 
         documents, query_embedding = await self._retrieve_candidates(
@@ -180,11 +180,6 @@ class RagService:
         dem Floor (leerer Kontext → ChatService antwortet direkt mit dem
         Fallback), Ambiguität bleibt über das Relevanz-Fenster im Kontext.
         """
-        logger.info(
-            "Retrieving RAG context for question: %s",
-            question,
-        )
-
         documents, query_embedding = await self._retrieve_candidates(
             question,
             limit=self.top_k,
@@ -217,6 +212,7 @@ class RagService:
             )
 
         return RagContext(
+            query=question,
             documents=list(decision.documents),
             context_decision=decision,
         )
