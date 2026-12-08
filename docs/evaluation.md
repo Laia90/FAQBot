@@ -36,7 +36,7 @@ Die Evaluationsdaten liegen außerhalb des Git-Repositories. Prüfe vor jedem La
 
 ## Run-Varianten über Profile (Eval-Harness)
 
-Für A/B-Vergleiche (z. B. `docs/eval-runs.md`) setzt man Umgebungsvariablen pro Variante, ohne `.env` anzufassen. Profile liegen als Env-Overlay in `evaluation/profiles/<name>.env`; das Overlay wird über die Prozess-Umgebung gesetzt und schlägt damit `.env`-Werte:
+Für A/B-Vergleiche setzt man Umgebungsvariablen pro Variante, ohne `.env` anzufassen. Profile liegen als Env-Overlay in `evaluation/profiles/<name>.env`; das Overlay wird über die Prozess-Umgebung gesetzt und schlägt damit `.env`-Werte:
 
 ```powershell
 python -m evaluation.evaluate --mode quality --profile R3.0
@@ -52,7 +52,7 @@ python -m evaluation.evaluate --mode compare --tag R3.0
 - Freitext-Beschreibung „was war dieser Lauf?": `--note "…"` (landet in `runs.description`, Schema 3) — die Compare-Sicht zeigt sie gekürzt an.
 
 - Optional lässt sich zu einem Profil eine Tuning-Gruppen-Config `evaluation/profiles/<name>.tuning.yaml` ablegen — der Tuning-Modus mit `--profile` nutzt dann diese Gruppen (z. B. nur Intent + Keyword für die Stripped-Baseline R3.0).
-- Konventionen: Tuning immer **vor** der Eval und pro Variante frisch getunte Werte in die Profil-Datei (nicht `.env`); verglichen werden nur DB-KPI-Snapshots via `--mode compare`; keine zwei Qualitäts-Variablen pro Lauf ändern (siehe `docs/eval-runs.md`, Abschnitt „Konventionen").
+- Konventionen: Tuning immer **vor** der Eval und pro Variante frisch getunte Werte in die Profil-Datei (nicht `.env`); verglichen werden nur DB-KPI-Snapshots via `--mode compare`; keine zwei Qualitäts-Variablen pro Lauf ändern (siehe [Evaluationsläufe](evals.md#vergleichbarkeit-und-konventionen)).
 
 ## Run-DB (`eval/output/runs.db`)
 
@@ -62,7 +62,7 @@ Alle Evaluations-, Tuning-, Loadtest- und Health-Check-Läufe schreiben ihre Met
 - **`cache_builds`** — Archiv der Eval-Cache-Bauten: die Hard-Signaturen jedes Baus und die rohen Cache-Payloads, aus denen `eval_lib.load_cache` ältere Caches wiederherstellen kann, solange die Hard-Signale (Prompt-Wortlaut etc.) unverändert bleiben.
 - **Optuna-Storage** — die Tuning-Studies leben in derselben DB (`storage = runs.db`, `study_name` = `inputs_hash` **plus Gruppen-Signatur** bei abweichender Tuning-Config, z. B. `…_I1_K1_D0_C0` für die Stripped-Baseline — Stripped- und Full-Config-Trials teilen sich keine Study, sonst würde der Finalize den Full-Config-Optimum-Trial in Stripped-Umrechnung empfehlen); der Tuner liest via `best_incumbent` die besten früheren Resultate als Enqueue-Anker — **gefiltert auf identische Tuning-Gruppen-Aktivierung** (`tuning_groups`, seit Schema 2): `best_f05` verschiedener Feature-Konstellationen ist nicht vergleichbar, ihre Param also keine gegenseitigen Anker. Läufe vor Schema 2 (ohne `tuning_groups`) liefern keine Anker mehr.
 
-Vergleiche greifen bevorzugt auf die DB zu (`--mode compare --tag <Profil>`, Quality↔KPI-Verknüpfung über ±2-min-Zeitfenster), statt CSV/JSON-Globs zu lesen. Schema-Version: feste Bumps bei Strukturänderungen mit Migrationsnotiz. Design, Schema und Bump-Konvention: [Eval-Run-DB-Design](eval-run-db-design.md).
+Vergleiche greifen bevorzugt auf die DB zu (`--mode compare --tag <Profil>`, Quality↔KPI-Verknüpfung über ±2-min-Zeitfenster), statt CSV/JSON-Globs zu lesen. Schema-Version: feste Bumps bei Strukturänderungen mit Migrationsnotiz. Hinweise zu Vergleichbarkeit, Run-DB und Artefakten stehen unter [Evaluationsläufe](evals.md).
 
 ## Qualitäts-Evaluation
 
@@ -161,7 +161,7 @@ Ablauf in vier Phasen:
 3. **Landschaft** (`landscape.py`): Für jeden Parametersatz wird die volle (min_score, min_gap)-Konfusionslandschaft analytisch ausgewertet, inkl. Monte-Carlo-Jitter-Simulation des Decision-Models.
 4. **Finalize** (`finalize.py`): Empfehlung nach robuster Plateau-Auswahl. Wichtig für die Interpretation: `best_f05` ist das **nominale Optimum** des besten Trials; die empfohlenen Thresholds (`f05_at_recommendation` in `eval/output/Tuning/recommended_settings.json`) liegen bewusst auf einer jitter-robusten Plateau-Stelle und können nominal niedriger ausfallen. Eine Quality-Eval mit den empfohlenen Werten muss daher `f05_at_recommendation` reproduzieren — nicht `best_f05`.
 
-Die Zahl der Trials, nicht der Parametersatz-Kombinationen, bestimmt die Laufzeit. Bei Grenznahe-Ergebnissen meldet der Finalize `boundary_warnings` (Suchbereich zu eng). Details zur Run-DB: [Eval-Run-DB-Design](eval-run-db-design.md); geplante Läufe und Konventionen: [Eval-Runs](eval-runs.md).
+Die Zahl der Trials, nicht der Parametersatz-Kombinationen, bestimmt die Laufzeit. Bei Grenznahe-Ergebnissen meldet der Finalize `boundary_warnings` (Suchbereich zu eng). Hinweise zur Run-DB und zu Laufkonventionen: [Evaluationsläufe](evals.md).
 
 ## Interpretation und Reproduzierbarkeit
 

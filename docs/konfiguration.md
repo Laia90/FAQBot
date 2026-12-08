@@ -83,7 +83,7 @@ stehen in [Datenschutz und Datenminimierung](datenschutz-und-datenminimierung.md
 
 ### Score-Skala der Chroma-Collection (Cosine)
 
-Neue Collections werden mit `hnsw:space: cosine` angelegt (`app/vectorstores/chroma.py`, `temp_chroma.py`); der gelieferte Score ist damit `1 − distance` = Kosinus-Ähnlichkeit in `[-1, 1]`. Der Space wird beim Anlegen festgelegt und kann nicht nachträglich geändert werden — bestehende L2-Collections müssen über `python -m evaluation.rebuild_collection` neu erzeugt werden. `RAG_MIN_SCORE`/`RAG_MIN_SCORE_GAP` und alle abgeleiteten Gate-Thresholds gelten nur für die jeweilige Score-Skala: Nach einem Collection-Wechsel (L2 ↔ Cosine) bzw. Modellwechsel immer neu tunen (`docs/eval-runs.md`).
+Neue Collections werden mit `hnsw:space: cosine` angelegt (`app/vectorstores/chroma.py`, `temp_chroma.py`); der gelieferte Score ist damit `1 − distance` = Kosinus-Ähnlichkeit in `[-1, 1]`. Der Space wird beim Anlegen festgelegt und kann nicht nachträglich geändert werden — bestehende L2-Collections müssen über `python -m evaluation.rebuild_collection` neu erzeugt werden. `RAG_MIN_SCORE`/`RAG_MIN_SCORE_GAP` und alle abgeleiteten Gate-Thresholds gelten nur für die jeweilige Score-Skala: Nach einem Collection-Wechsel (L2 ↔ Cosine) bzw. Modellwechsel immer neu tunen (siehe [Evaluationsläufe](evals.md#vergleichbarkeit-und-konventionen)).
 
 ### Gate des generativen Pfads (`RAG_CHAT_*`)
 

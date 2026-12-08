@@ -54,10 +54,9 @@ Für jede Änderung an Inhalt oder Konfiguration:
    niemals eigene Zahlen aus CSVs zusammenrechnen).
 
 Die exakten Befehle (inkl. `--note`-Freitext) stehen in
-[Evaluation](evaluation.md#run-varianten-über-profile-eval-harness) —
-dort ist die pflegeichte Referenz. Konventionen und geplante Läufe:
-[Evaluation](evaluation.md) und [Eval-Runs](eval-runs.md) (Abschnitt
-„Konventionen für jeden Run").
+[Evaluation](evaluation.md#run-varianten-über-profile-eval-harness).
+Konventionen und Hinweise zur Vergleichbarkeit stehen in
+[Evaluationsläufe](evals.md#vergleichbarkeit-und-konventionen).
 
 ## Ergebnisse richtig lesen
 
@@ -65,8 +64,8 @@ dort ist die pflegeichte Referenz. Konventionen und geplante Läufe:
   `wrong`-Einträge und False Positives deutlich schwerer als False
   Negatives (FN → sauberer Fallback; FP → aktiv Falsches behauptet).
   fp+wrong immer zusätzlich absolut vergleichen, nicht nur f05.
-  Die vollständige Begründung (inkl. warum kein Metrik-Wechsel) steht in
-  [Eval-Runs](eval-runs.md#bewertung-fpwrong-wiegen-schwerer-als-fn).
+  Weitere Hinweise zur Interpretation stehen in
+  [Evaluationsläufe](evals.md#vergleichbarkeit-und-konventionen).
 - **Compare-Sicht** zeigt tp/fp/fn/wrong/tn je Lauf — die Absolutwerte
   der fp/wrong sind das eigentliche Entscheidungskriterium neben f05.
 - **Wrong-Split** im KPI-Report (`wrong_no_candidate` vs.
@@ -85,6 +84,7 @@ dort ist die pflegeichte Referenz. Konventionen und geplante Läufe:
 - Golden-Dataset (Frage-Mehrdeutigkeiten) erst erweitern, wenn alle
   Vergleichsläufe der Reihe durch sind — eine Dataset-Änderung entwertet
   die gesamte Vergleichsbasis.
-- Ein invalider Tuning-Lauf (falsche Effektiv-Konfiguration) muss nach
-  der Aufräum-Prozedur aus [Eval-Runs](eval-runs.md) physisch entfernt
-  werden, sonst verankert er sich als „Best"-Wert in Folgeläufen.
+- Ungültige Tuning-Läufe nicht als Referenz verwenden. Eine sichere
+  Bereinigung aus Run-DB und Tuning-Study ist derzeit nicht als öffentlicher
+  Befehl verfügbar; Details stehen unter
+  [Run-DB und Artefakte](evals.md#run-db-und-artefakte).

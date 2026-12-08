@@ -96,9 +96,10 @@ Ein Update einer bestehenden Installation:
    Status-Check (`install_state.py`, kein Ollama nötig) prüft:
 
    - **Run-DB-Schema**: älter als der Code → Migration läuft beim ersten
-     Öffnen automatisch (idempotente ALTER-Migrationen, Run-DB-Design
-     `docs/eval-run-db-design.md`). **Neuer** als der Code → Abbruch
+     Öffnen automatisch. **Neuer** als der Code → Abbruch
      (Exit 3, Downgrade nicht unterstützt; neuere Paketversion nutzen).
+     Hinweise zu Run-DB und Sicherung stehen in
+     [Evaluationsläufe](evals.md#run-db-und-artefakte).
    - **Chroma-Quell-Fingerprint**: Collection-Metadaten
      (`faq_source_fingerprint`) gegen die aktuelle `data/faq.csv`.
      Abweichung (Exit 2) → Hinweis, `-InitializeFaq` auszuführen; der
@@ -198,5 +199,4 @@ paketrelativ, was den Update-Flow (Abschnitt 3) trägt.
 - Paket-README (Endnutzer): `deployment/demo/README.md`
 - IT-Betrieb: `docs/anleitung-it-betrieb.md` · Betrieb: `docs/betrieb.md`
 - Konfiguration (alle Stellschrauben): `docs/konfiguration.md`
-- Run-DB-Design inkl. Migrationsnotizen: `docs/eval-run-db-design.md`
-- Offene Deployment-Punkte: `docs/todo.md` (§3.3, §4)
+- Evaluationsergebnisse und Run-DB: [Evaluationsläufe](evals.md)

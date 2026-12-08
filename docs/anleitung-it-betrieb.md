@@ -109,7 +109,7 @@ Systematisch, nicht raten:
 
 - **Embedding-Modell wechseln** (`EMBEDDING_MODEL`): erfordert DB-Update
   **und** Zentroid-Rebuild; danach zwingend Qualitäts-Evaluation gegen
-  den vorherigen Stand (vgl. [Eval-Runs](eval-runs.md)).
+  den vorherigen Stand (vgl. [Evaluationsläufe](evals.md)).
 - **App-Update** (Code ziehen): Virtualenv aktualisieren
   (`pip install -r requirements.txt`), Tests laufen lassen
   ([Entwicklung und Tests](entwicklung-und-tests.md)), dann Server neu
