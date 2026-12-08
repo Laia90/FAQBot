@@ -44,6 +44,13 @@ class OllamaProvider(LLMProvider):
             for message in messages
         ]
 
+    def _chat_options(self) -> dict[str, int]:
+        return {
+            "num_thread": self.threads,
+            "num_ctx": self.ctx_size,
+            "num_keep": 0,
+        }
+
     async def chat(
         self,
         messages: list[ChatMessage],
@@ -64,11 +71,7 @@ class OllamaProvider(LLMProvider):
                 model=self.model,
                 messages=ollama_messages,
                 keep_alive=-1,
-                options={
-                    'num_thread': self.threads,
-                    'num_ctx': self.ctx_size,
-                    'num_keep': 0,
-                }
+                options=self._chat_options(),
             )
 
             duration = time.perf_counter() - start
@@ -139,6 +142,8 @@ class OllamaProvider(LLMProvider):
             stream = await self.client.chat(
                 model=self.model,
                 messages=ollama_messages,
+                keep_alive=-1,
+                options=self._chat_options(),
                 stream=True,
             )
 

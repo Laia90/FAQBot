@@ -59,11 +59,21 @@ async def test_chat_maps_messages_and_stream_filters_empty_chunks(
     chunks = [chunk async for chunk in provider.stream_chat(messages)]
 
     expected_messages = [{"role": "user", "content": "Question"}]
+    expected_options = {
+        "num_thread": provider.threads,
+        "num_ctx": provider.ctx_size,
+        "num_keep": 0,
+    }
     assert response == "Chat response"
     assert chunks == ["First ", "second"]
     assert client_options == {"host": get_settings().ollama_host}
     assert client.calls[0]["messages"] == expected_messages
     assert client.calls[1]["messages"] == expected_messages
+    assert [call.get("keep_alive") for call in client.calls] == [-1, -1]
+    assert [call.get("options") for call in client.calls] == [
+        expected_options,
+        expected_options,
+    ]
     assert client.calls[1]["stream"] is True
 
 
