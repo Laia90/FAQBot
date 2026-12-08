@@ -170,7 +170,9 @@ Der automatische Paketpfad vergleicht den effektiven Konfigurations-Hash
 gegen `.env.example`; das separate R3.1-Profil wird dabei nicht verwendet.
 
 Braucht Ollama mit dem Embedding-Modell. `-WithLoadtest` startet den
-Server selbst (Port 8000 muss frei sein).
+Server selbst (Port 8000 muss frei sein). Die Loadtest-CSVs landen im
+temporären Build-Workspace und werden nach dem Einlesen in die Seed-DB
+mit dem Workspace entfernt.
 
 ## 5. Pfade (Code/Daten-Trennung)
 
@@ -183,8 +185,12 @@ außerhalb zeigen — nützlich, wenn Daten getrennt vom Code liegen sollen
 | FAQ-Quelldatei | `FAQ_INPUT_FILE` (.env) | `./data/faq.csv` |
 | Chroma + Zentroiden | `DB_PATH` (.env) | `./data/chroma` |
 | Eval-Run-DB | `EVAL_RUNS_DB` (Env-Var) | `eval/output/runs.db` |
+| Loadtest-CSV-Ausgabe | `--output-dir` (`request_looper`) | `eval/output/Loadtest` |
 | Golden-Set (Eval) | `GOLDEN_DATASET_FILE` (Env-Var) | `eval/data/golden_dataset.csv` |
 | Loadtest-Workload | `LOADTEST_WORKLOAD_FILE` (Env-Var) | `eval/data/synthetic_load_workload.csv` |
+
+Ohne `--output-dir` verwendet der Loadtest-Runner den Standardpfad. Die
+Seed-Build-Skripte übergeben stattdessen den temporären Workspace-Ordner.
 
 Ein „Installationspfad für den Bot selbst" ist bewusst kein Parameter —
 das Paket wird entpackt, wo es liegen soll; alle Skripte sind

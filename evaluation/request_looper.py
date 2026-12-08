@@ -26,12 +26,16 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EVAL_DATA = PROJECT_ROOT.parent / "eval" / "data"
-EVAL_OUTPUT = PROJECT_ROOT.parent / "eval" / "output" / "Loadtest"
 WORKLOAD_FILE = EVAL_DATA / "synthetic_load_workload.csv"
 VENV = PROJECT_ROOT / ".venv" / "Scripts" / "python.exe"
 base_url = "http://127.0.0.1:8000"
 
 from evaluation import run_db  # noqa: E402 - Run-DB-Logbuch (fehlertolerant)
+
+
+def loadtest_output_directory(output_dir: Path | None = None) -> Path:
+    return output_dir or run_db.default_eval_root() / "output" / "Loadtest"
+
 
 endpoints = {
              "chat": f"{base_url}/chat",
@@ -342,6 +346,11 @@ async def main() -> None:
         default=10,
         help="Wiederholungen je Anfrage (Default: 10).",
     )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        help="Zielordner für Profiler-CSVs (Default: eval/output/Loadtest).",
+    )
     args = parser.parse_args()
 
     selected_names = args.endpoints or ["quick"]
@@ -352,6 +361,8 @@ async def main() -> None:
 
     messages = load_workload_cases()
     conversation_ids = [0]
+    output_directory = loadtest_output_directory(args.output_dir)
+    output_directory.mkdir(parents=True, exist_ok=True)
 
     # Latenz-Signatur + Endpunkt in die Run-DB schreiben, damit
     # calculate_kpis Quality-Läufe den passenden Loadtest zuordnen kann.
@@ -363,7 +374,7 @@ async def main() -> None:
 
     for endpoint_name in selected_names:
         endpoint = endpoints[endpoint_name]
-        csv_path = str(EVAL_OUTPUT / f"load-test-{endpoint_name}.csv")
+        csv_path = str(output_directory / f"load-test-{endpoint_name}.csv")
         notes = json.dumps(
             {
                 "endpoint": endpoint_name,

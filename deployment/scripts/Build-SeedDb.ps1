@@ -291,8 +291,10 @@ try {
         }
 
         try {
+            $LoadtestOutput = Join-Path $Workspace 'eval-output\Loadtest'
             $LoopArgs = @('-m', 'evaluation.request_looper', '--endpoint', 'quick',
-                '--threads', "$LoadtestThreads", '--repeats', "$LoadtestRepeats")
+                '--threads', "$LoadtestThreads", '--repeats', "$LoadtestRepeats",
+                '--output-dir', $LoadtestOutput)
             if ($DryRun) {
                 Write-Host "  (dry-run) $Python $($LoopArgs -join ' ')"
             }

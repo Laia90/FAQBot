@@ -286,10 +286,11 @@ cleanup_server() {
 if [ "$WITH_LOADTEST" -eq 1 ]; then
   echo ""
   echo "=== 3/3 Quick-Loadtest ==="
+  LOADTEST_OUTPUT="$WORKSPACE/eval-output/Loadtest"
   export LOADTEST_WORKLOAD_FILE="$LOADTEST_CASES"
   if [ "$DRY_RUN" -eq 1 ]; then
     echo "  (dry-run) $PYTHON -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
-    echo "  (dry-run) $PYTHON -m evaluation.request_looper --endpoint quick --threads $LOADTEST_THREADS --repeats $LOADTEST_REPEATS"
+    echo "  (dry-run) $PYTHON -m evaluation.request_looper --endpoint quick --threads $LOADTEST_THREADS --repeats $LOADTEST_REPEATS --output-dir \"$LOADTEST_OUTPUT\""
   else
     (cd "$REPOSITORY_ROOT" && "$PYTHON" -m uvicorn app.main:app --host 127.0.0.1 --port 8000) &
     SERVER_PID=$!
@@ -312,7 +313,7 @@ if [ "$WITH_LOADTEST" -eq 1 ]; then
       exit 1
     fi
     LOAD_ERR=0
-    (cd "$REPOSITORY_ROOT" && run_with_status "Quick-Loadtest ausführen" "$PYTHON" -m evaluation.request_looper --endpoint quick --threads "$LOADTEST_THREADS" --repeats "$LOADTEST_REPEATS") || LOAD_ERR=1
+    (cd "$REPOSITORY_ROOT" && run_with_status "Quick-Loadtest ausführen" "$PYTHON" -m evaluation.request_looper --endpoint quick --threads "$LOADTEST_THREADS" --repeats "$LOADTEST_REPEATS" --output-dir "$LOADTEST_OUTPUT") || LOAD_ERR=1
     cleanup_server
     if [ "$LOAD_ERR" -ne 0 ]; then
       echo "Loadtest fehlgeschlagen." >&2
