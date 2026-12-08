@@ -3,19 +3,33 @@
 import pytest
 
 from app.models.conversation import Conversation
+from app.models.message import ChatMessage
+from app.models.role import Role
 from app.repositories.memory import MemoryConversationRepository
 
 
 @pytest.mark.asyncio
-async def test_truncate_keeps_last_n_messages():
+async def test_truncate_keeps_last_n_complete_turns():
     repo = MemoryConversationRepository()
     conversation = Conversation(id="c1")
-    conversation.messages = ["m1", "m2", "m3", "m4", "m5"]
+    conversation.messages = [
+        ChatMessage(role=Role.USER, content="q1"),
+        ChatMessage(role=Role.ASSISTANT, content="a1"),
+        ChatMessage(role=Role.USER, content="q2"),
+        ChatMessage(role=Role.ASSISTANT, content="a2"),
+        ChatMessage(role=Role.USER, content="q3"),
+        ChatMessage(role=Role.ASSISTANT, content="a3"),
+    ]
     await repo.save(conversation)
 
     await repo.truncate("c1", max_turns=2)
 
-    assert conversation.messages == ["m4", "m5"]
+    assert conversation.messages == [
+        ChatMessage(role=Role.USER, content="q2"),
+        ChatMessage(role=Role.ASSISTANT, content="a2"),
+        ChatMessage(role=Role.USER, content="q3"),
+        ChatMessage(role=Role.ASSISTANT, content="a3"),
+    ]
 
 
 @pytest.mark.asyncio

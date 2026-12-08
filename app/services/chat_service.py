@@ -37,25 +37,10 @@ class ChatService:
         conversation_id: str,
         question: str,
     ) -> str:
-        """Generate, persist, and return a response for one user turn."""
+        """Generate a response and retain it only when history is enabled."""
 
-        conversation = await self._get_or_create_conversation(
-            conversation_id
-        )
-
-        await self.repository.truncate(
+        conversation, messages = await self._prepare_turn(
             conversation_id,
-            max_turns=self.max_turns
-        )
-                
-        conversation.messages.append(
-            ChatMessage(
-                role=Role.USER,
-                content=question,
-            )
-        )
-
-        rag_context = await self.rag_service.retrieve(
             question,
         )
 
@@ -63,41 +48,17 @@ class ChatService:
         # Fallback ohne LLM-Call — genau der Fall, in dem LLMs ungern selbst
         # kapitulieren. Die Honesty-Anweisung im System-Prompt greift darunter
         # für den Fall, dass der Kontext unzureichend ist.
-        if not rag_context.documents:
+        if messages is None:
             fallback = self.rag_service.standard_fallback
-
-            conversation.messages.append(
-                ChatMessage(
-                    role=Role.ASSISTANT,
-                    content=fallback,
-                )
-            )
-
-            await self.repository.save(
-                conversation,
-            )
+            await self._save_conversation(conversation, question, fallback)
 
             return fallback
-
-        messages = await self.prompt_pipeline.build(
-            conversation,
-            rag_context=rag_context,
-        )
 
         answer = await self.provider.chat(
             messages,
         )
 
-        conversation.messages.append(
-            ChatMessage(
-                role=Role.ASSISTANT,
-                content=answer,
-            )
-        )
-
-        await self.repository.save(
-            conversation,
-        )
+        await self._save_conversation(conversation, question, answer)
 
         return answer
 
@@ -108,50 +69,22 @@ class ChatService:
     ) -> AsyncIterator[str]:
         """Yield response tokens and persist their concatenated assistant message."""
 
-        conversation = await self._get_or_create_conversation(
-            conversation_id
-        )
-
-        await self.repository.truncate(
+        conversation, messages = await self._prepare_turn(
             conversation_id,
-            max_turns=self.max_turns
-        )
-        
-        conversation.messages.append(
-            ChatMessage(
-                role=Role.USER,
-                content=question,
-            )
-        )
-
-        rag_context = await self.rag_service.retrieve(
             question,
         )
 
         # Hart-Reject des ContextGate: Fallback als einzelner Chunk, kein
         # LLM-Call (siehe ask).
-        if not rag_context.documents:
+        if messages is None:
             fallback = self.rag_service.standard_fallback
 
             yield fallback
 
-            conversation.messages.append(
-                ChatMessage(
-                    role=Role.ASSISTANT,
-                    content=fallback,
-                )
-            )
-
-            await self.repository.save(
-                conversation,
-            )
+            await self._save_conversation(conversation, question, fallback)
 
             return
 
-        messages = await self.prompt_pipeline.build(
-            conversation,
-            rag_context=rag_context,
-        )
         answer = ""
 
         async for token in self.provider.stream_chat(
@@ -160,16 +93,54 @@ class ChatService:
             answer += token
             yield token
 
-        conversation.messages.append(
-            ChatMessage(
-                role=Role.ASSISTANT,
-                content=answer,
-            )
-        )
+        await self._save_conversation(conversation, question, answer)
 
-        await self.repository.save(
+    async def _prepare_turn(
+        self,
+        conversation_id: str,
+        question: str,
+    ) -> tuple[Conversation, list[ChatMessage] | None]:
+        """Load history and build a prompt, or return None for an empty context."""
+        conversation = await self._prepare_conversation(conversation_id)
+        rag_context = await self.rag_service.retrieve(question)
+        if not rag_context.documents:
+            return conversation, None
+
+        messages = await self.prompt_pipeline.build(
             conversation,
+            rag_context=rag_context,
         )
+        return conversation, messages
+
+    async def _prepare_conversation(
+        self,
+        conversation_id: str,
+    ) -> Conversation:
+        """Load stored history or create an ephemeral conversation."""
+        if self.max_turns <= 0:
+            return Conversation(id=conversation_id)
+
+        return await self._get_or_create_conversation(conversation_id)
+
+    async def _save_conversation(
+        self,
+        conversation: Conversation,
+        question: str,
+        answer: str,
+    ) -> None:
+        """Commit a complete turn only when history retention is enabled."""
+        if self.max_turns > 0:
+            conversation.messages.extend(
+                [
+                    ChatMessage(role=Role.USER, content=question),
+                    ChatMessage(role=Role.ASSISTANT, content=answer),
+                ]
+            )
+            await self.repository.truncate(
+                conversation.id,
+                max_turns=self.max_turns,
+            )
+            await self.repository.save(conversation)
 
     async def _get_or_create_conversation(
         self,

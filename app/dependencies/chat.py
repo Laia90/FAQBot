@@ -22,6 +22,10 @@ from app.prompts.steps.conversation import (
     ConversationStep,
 )
 
+from app.prompts.steps.current_user_message import (
+    CurrentUserMessageStep,
+)
+
 from app.services.chat_service import (
     ChatService,
 )
@@ -52,7 +56,8 @@ repository = MemoryConversationRepository()
 prompt_provider = DefaultPromptProvider()
 prompt_pipeline = PromptPipeline([
     SystemPromptStep(prompt_provider=prompt_provider),
-    ConversationStep(),
+    ConversationStep(max_turns=settings.NUMBER_OF_TURNS),
+    CurrentUserMessageStep(),
 ])
 vector_store = ChromaVectorStore()
 # Feature-Set identisch zum Quick-Pfad: Im Live-Betrieb gehen ohnehin nur

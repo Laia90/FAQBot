@@ -22,11 +22,13 @@ class MemoryConversationRepository(ConversationRepository):
     # max_turns <= 0 disables the history entirely (Datenschutz-Default in der
     # .env): stored turns werden verworfen, statt sie via messages[-0:] (=
     # Slice ab Index 0) alle zu behalten.
-    async def truncate(self, conversation_id: str, max_turns: int=5) -> None:
+    async def truncate(self, conversation_id: str, max_turns: int = 5) -> None:
         if conversation_id not in self._conversations:
             return
         messages = self._conversations[conversation_id].messages
         if max_turns <= 0:
             messages.clear()
-        elif len(messages) > max_turns:
-            self._conversations[conversation_id].messages = messages[-max_turns:]
+        else:
+            max_messages = max_turns * 2
+            if len(messages) > max_messages:
+                self._conversations[conversation_id].messages = messages[-max_messages:]
