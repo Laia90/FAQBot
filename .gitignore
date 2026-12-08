@@ -12,3 +12,5 @@ devTools/
 # Temporaere Chroma-Stores des FAQ-Health-Checks (Laufzeit-Artefakte)
 temp_qa_db_*/
 logs/
+.ai
+AGENTS.md
