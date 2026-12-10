@@ -8,7 +8,7 @@ import pytest
 from types import SimpleNamespace
 
 from app.config.content_settings import content_config
-from app.documents.models import FAQEntry
+from app.update.documents.models import FAQEntry
 from app.tools.faq_health_check import FAQHealthCheckService
 from app.tools.faq_health_check.content_checks import ContentQualityChecks
 from app.tools.faq_health_check.progress_reporter import ProgressReporter

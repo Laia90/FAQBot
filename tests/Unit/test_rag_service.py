@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from app.quality.answerability.answerability_gate import AnswerabilityGate
-from app.quality.ranking.reranker import Reranker
-from app.services.rag_service import RagService, RagContext
-from app.vectorstores.models import SearchResult
+from app.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
+from app.chat.rag.quality.ranking.reranker import Reranker
+from app.chat.rag.service import RagService, RagContext
+from app.shared.vectorstores.models import SearchResult
 from app.config.content_settings import load_content_config
 
 CONTENT_CONFIG_PATH = Path(__file__).parents[2] / "content_config.yaml"
@@ -43,7 +43,7 @@ def create_service(monkeypatch, documents: list) -> RagService:
     settings = settings_type()
 
     monkeypatch.setattr(
-        "app.services.rag_service.get_settings",
+        "app.chat.rag.service.get_settings",
         lambda: settings,
     )
 

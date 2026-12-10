@@ -31,13 +31,13 @@ from pathlib import Path
 import numpy as np
 
 from app.config.settings import get_settings
-from app.embeddings.ollama_provider import OllamaEmbeddingProvider
-from app.quality.answerability.answerability_gate import AnswerabilityGate
-from app.quality.ranking.keyword_feature import KeywordFeature
-from app.quality.ranking.reranker import Reranker
-from app.services.rag_service import RagService
-from app.vectorstores.chroma import ChromaVectorStore
-from app.vectorstores.models import SearchResult
+from app.shared.providers.embedding.ollama import OllamaEmbeddingProvider
+from app.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
+from app.chat.rag.quality.ranking.keyword_feature import KeywordFeature
+from app.chat.rag.quality.ranking.reranker import Reranker
+from app.chat.rag.service import RagService
+from app.shared.vectorstores.chroma.chroma import ChromaVectorStore
+from app.shared.vectorstores.models import SearchResult
 
 from evaluation import run_db
 
@@ -107,7 +107,7 @@ def create_rag_service() -> RagService:
     """
     settings = get_settings()
 
-    from app.quality.ranking.feature_factory import build_rerank_features
+    from app.chat.generativ.quality.ranking.feature_factory import build_rerank_features
     features, dm_feature = build_rerank_features()
     reranker = Reranker(features=features, dm_feature=dm_feature)
 
@@ -308,8 +308,8 @@ async def _record_centroid_states(rag_service, question: str, cands) -> dict[str
     = 1.0 — the cache stays weight-independent, auch bei Profil-Armen mit
     BONUS/PENALTY = 0 (z. B. R3.0 Stripped-Baseline).
     """
-    from app.dependencies.centroids import get_centroid_features
-    from app.quality.ranking.centroid_feature import CentroidMatchFeature
+    from app.chat.rag.centroids import get_centroid_features
+    from app.chat.generativ.quality.ranking.centroid_feature import CentroidMatchFeature
 
     features = get_centroid_features()
     if not features:
@@ -787,21 +787,21 @@ def case_reranked_scores(case: CaseCache, weights: dict) -> np.ndarray:
     Invalidierung ausgeschlossen.
     """
     normalization = int(weights["normalization"])
-    if normalization not in case.keyword:
-        raise ValueError(
-            f"normalization={normalization} was not cached; add it to "
-            "NORMALIZATION_CANDIDATES"
-        )
-
     scores = (
         case.base
         + weights["intent_weight"] * (
             weights["intent_bonus"] * case.intent_bonus
             - weights["intent_penalty"] * case.intent_penalty
         )
-        + weights["kw_weight"] * case.keyword[normalization]
         + case.dm @ np.asarray(weights["dm_weights"], dtype=float)
     )
+    if weights["kw_weight"] != 0:
+        if normalization not in case.keyword:
+            raise ValueError(
+                f"normalization={normalization} was not cached; add it to "
+                "NORMALIZATION_CANDIDATES"
+            )
+        scores = scores + weights["kw_weight"] * case.keyword[normalization]
     if case.centroid:
         facet_weights = weights.get("centroid_facet_weight_by_name") or {}
         for facet_name, state in case.centroid.items():

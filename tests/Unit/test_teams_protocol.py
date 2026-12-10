@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.teams import router as teams_router
-from app.dependencies.teams import get_reply_sender, get_teams_service
+from app.teams.dependencies import get_reply_sender, get_teams_service
 from app.teams.models import TeamsResponse
 
 
@@ -312,7 +312,7 @@ def test_endpoint_skips_typing_when_disabled(stubs, monkeypatch):
 
 
 def test_typing_failure_does_not_break_the_reply(stubs, monkeypatch):
-    from app.teams.reply_sender import ReplySendError
+    from app.teams.connector import ReplySendError
 
     client, service, sender = stubs
 
@@ -439,7 +439,7 @@ def test_endpoint_ignores_bot_echo(stubs):
 
 
 def test_endpoint_returns_200_when_reply_delivery_fails(stubs, monkeypatch):
-    from app.teams.reply_sender import ReplySendError
+    from app.teams.connector import ReplySendError
 
     client, service, sender = stubs
 

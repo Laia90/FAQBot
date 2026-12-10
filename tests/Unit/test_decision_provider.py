@@ -5,12 +5,12 @@ from types import SimpleNamespace
 import pytest
 from httpx import ConnectError, TimeoutException
 
-from app.exceptions.provider import (
+from app.shared.exceptions.provider import (
     ProviderError,
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
-from app.quality.providers.decision import ollama_provider
+from app.shared.providers.decision_model import ollama
 
 
 class FakeDecisionClient:
@@ -37,8 +37,8 @@ async def test_decide_maps_prompts_and_removes_none_option(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = FakeDecisionClient()
-    monkeypatch.setattr(ollama_provider, "AsyncClient", lambda: client)
-    provider = ollama_provider.OllamaDecisionProvider(model="test-model")
+    monkeypatch.setattr(ollama, "AsyncClient", lambda: client)
+    provider = ollama.OllamaDecisionProvider(model="test-model")
     choices = {"matched_faq": ["Candidate question"]}
 
     results = await provider.decide(
@@ -86,11 +86,11 @@ async def test_decide_translates_provider_errors(
 
     client = FailingDecisionClient()
     monkeypatch.setattr(
-        ollama_provider,
+        ollama,
         "AsyncClient",
         lambda: client,
     )
-    provider = ollama_provider.OllamaDecisionProvider()
+    provider = ollama.OllamaDecisionProvider()
 
     with pytest.raises(expected_error) as raised:
         await provider.decide(

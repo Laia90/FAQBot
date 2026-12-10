@@ -1,7 +1,7 @@
 """Test the generative-path ContextGate: floor rejection, window trimming."""
 
-from app.quality.answerability.context_gate import ContextGate
-from app.vectorstores.models import SearchResult
+from app.chat.rag.quality.answerability.context_gate import ContextGate
+from app.shared.vectorstores.models import SearchResult
 
 
 def document(score: float, suffix: str | None = None) -> SearchResult:

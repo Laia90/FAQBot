@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 
 from app.config.content_settings import content_config
-from app.documents.models import FAQDocument, FAQEntry
-from app.models.faq_health import (
+from app.update.documents.models import FAQDocument, FAQEntry
+from app.tools.faq_health_check.models import (
     DuplicatePair,
     DuplicateReport,
     EmbeddingHealthReport,
@@ -23,7 +23,7 @@ from app.tools.faq_health_check.progress_reporter import ProgressReporter
 from app.tools.faq_health_check.report_store import HealthCheckReportStore
 from app.tools.faq_health_check.retrieval_checks import RetrievalChecks
 from app.tools.faq_health_check.vector_checks import VectorQualityChecks
-from app.vectorstores.models import SearchResult
+from app.shared.vectorstores.models import SearchResult
 
 
 class FakeEmbeddingProvider:

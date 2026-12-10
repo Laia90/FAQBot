@@ -7,20 +7,20 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 
-from app.quality.answerability.answerability_gate import AnswerabilityGate
+from app.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
 from app.config.content_settings import load_content_config
 from app.config.settings import get_settings
-from app.documents.faq_importer import FAQImporter
-from app.documents.faq_loader_csv import FAQLoaderCSV
-from app.embeddings.ollama_provider import OllamaEmbeddingProvider
-from app.quality.providers.decision.ollama_provider import OllamaDecisionProvider
-from app.quality.ranking.decision_model_feature import DecisionModelFeature
-from app.quality.ranking.dm_single_feature import DMSingleFeature
-from app.quality.ranking.intent_feature import IntentFeature
-from app.quality.ranking.keyword_feature import KeywordFeature
-from app.quality.ranking.reranker import Reranker
-from app.services.rag_service import RagService
-from app.vectorstores.chroma import ChromaVectorStore
+from app.update.documents.faq_importer import FAQImporter
+from app.update.documents.faq_loader_csv import FAQLoaderCSV
+from app.shared.providers.embedding.ollama import OllamaEmbeddingProvider
+from app.shared.providers.decision_model.ollama import OllamaDecisionProvider
+from app.chat.rag.quality.ranking.decision_model_feature import DecisionModelFeature
+from app.chat.rag.quality.ranking.dm_single_feature import DMSingleFeature
+from app.chat.rag.quality.ranking.intent_feature import IntentFeature
+from app.chat.rag.quality.ranking.keyword_feature import KeywordFeature
+from app.chat.rag.quality.ranking.reranker import Reranker
+from app.chat.rag.service import RagService
+from app.shared.vectorstores.chroma.chroma import ChromaVectorStore
 
 
 FAQ_FIXTURE_CSV = Path(__file__).parents[1] / "fixtures" / "rag_relevance_faq.csv"

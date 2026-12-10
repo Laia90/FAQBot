@@ -6,14 +6,14 @@ from types import SimpleNamespace
 import pytest
 from httpx import ConnectError, ReadTimeout
 
-from app.exceptions.provider import (
+from app.shared.exceptions.provider import (
     ProviderError,
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
-from app.models.message import ChatMessage
-from app.models.role import Role
-from app.providers import ollama_provider
+from app.chat.models.message import ChatMessage
+from app.chat.models.role import Role
+from app.shared.providers.llm import ollama
 from app.config.settings import get_settings
 
 
@@ -48,11 +48,11 @@ async def test_chat_maps_messages_and_stream_filters_empty_chunks(
         return client
 
     monkeypatch.setattr(
-        ollama_provider,
+        ollama,
         "AsyncClient",
         create_client,
     )
-    provider = ollama_provider.OllamaProvider()
+    provider = ollama.OllamaProvider()
     messages = [ChatMessage(role=Role.USER, content="Question")]
 
     response = await provider.chat(messages)
@@ -106,11 +106,11 @@ async def test_chat_translates_provider_errors(
         return client
 
     monkeypatch.setattr(
-        ollama_provider,
+        ollama,
         "AsyncClient",
         create_client,
     )
-    provider = ollama_provider.OllamaProvider()
+    provider = ollama.OllamaProvider()
 
     with pytest.raises(expected_error) as raised:
         await provider.chat([ChatMessage(role=Role.USER, content="Question")])

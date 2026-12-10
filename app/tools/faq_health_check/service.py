@@ -1,10 +1,10 @@
 import logging
 from collections.abc import Callable
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from app.models.faq_health import (
+from app.tools.faq_health_check.models import (
     DuplicateReport,
     EmbeddingHealthReport,
     FAQHealthCheckReport,
@@ -17,11 +17,9 @@ from app.tools.faq_health_check.retrieval_checks import RetrievalChecks
 from app.tools.faq_health_check.vector_checks import VectorQualityChecks
 
 if TYPE_CHECKING:
-    from app.documents.faq_importer import FAQImporter
-    from app.documents.faq_loader_csv import FAQLoaderCSV
-    from app.vectorstores.base import VectorStore
-    from app.vectorstores.temp_chroma import TempChromaStore
-
+    from app.update.documents.faq_importer import FAQImporter
+    from app.update.documents.faq_loader_csv import FAQLoaderCSV
+    from app.shared.vectorstores.base import VectorStore
 logger = logging.getLogger(__name__)
 
 
@@ -29,16 +27,20 @@ class FAQHealthCheckService:
     def __init__(
         self,
         loader: "FAQLoaderCSV",
-        create_temp_store: Callable[[], "TempChromaStore"],
-        create_importer: Callable[["VectorStore"], "FAQImporter"],
-        retrieval_checks: RetrievalChecks,
-        vector_checks: VectorQualityChecks,
-        content_checks: ContentQualityChecks,
-        report_store: HealthCheckReportStore,
+        create_temp_store: Callable[[], "VectorStore"] | None = None,
+        create_importer: Callable[["VectorStore"], "FAQImporter"] | None = None,
+        retrieval_checks: RetrievalChecks | None = None,
+        vector_checks: VectorQualityChecks | None = None,
+        content_checks: ContentQualityChecks | None = None,
+        report_store: HealthCheckReportStore | None = None,
     ) -> None:
         self.loader = loader
         self.create_temp_store = create_temp_store
         self.create_importer = create_importer
+        self.retrieval_checks = retrieval_checks
+        self.vector_checks = vector_checks
+        self.content_checks = content_checks
+        self.report_store = report_store
         self.retrieval_checks = retrieval_checks
         self.vector_checks = vector_checks
         self.content_checks = content_checks
@@ -68,7 +70,7 @@ class FAQHealthCheckService:
             faq_document = await self.loader.load(file_path)
             logger.info("Loaded %d FAQ entries from %s", len(faq_document.entries), file_path)
 
-            temp_store = self.create_temp_store()
+            working_store = self.create_temp_store()
 
             try:
                 if not faq_document.entries:
@@ -84,7 +86,7 @@ class FAQHealthCheckService:
                         retrieval_margins=RetrievalMarginReport(),
                         embedding_health=EmbeddingHealthReport(),
                         messages=["Keine FAQ-Einträge vorhanden."],
-                        checked_at=datetime.utcnow().isoformat(),
+                        checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f"),
                     )
 
                 # Cache: identische Quelldatei + identische Konfiguration →
@@ -103,14 +105,13 @@ class FAQHealthCheckService:
                     logger.info("Health check served from cache (source unchanged).")
                     return cached
 
-                importer = self.create_importer(temp_store)
-                # Temp-Import: kein Live-Update → kein Collection-Stempel
-                # (sonst würde der Health-Check fälschlich als „Live-Import“
-                # in der Run-DB landen).
+                importer = self.create_importer(working_store)
+                # Import in die Working-DB: kein Live-Update → kein Collection-Stempel
+                # (der Health-Check prüft nur, er aktualisiert die Produktion nicht).
                 await importer.import_data(faq_document, stamp_source=False)
-                logger.info("Imported %d entries into temp store", len(faq_document.entries))
+                logger.info("Imported %d entries into working store", len(faq_document.entries))
 
-                report = await self._run_qa_checks(temp_store, faq_document.entries)
+                report = await self._run_qa_checks(working_store, faq_document.entries)
                 self.report_store.stamp_report_version_info(
                     report,
                     [entry.id for entry in faq_document.entries],
@@ -127,8 +128,8 @@ class FAQHealthCheckService:
                 return report
 
             finally:
-                await temp_store.close()
-                logger.info("Cleaned up temporary store")
+                await working_store.close()
+                logger.info("Health check completed against working KB store")
 
     async def _run_qa_checks(
         self,
@@ -233,5 +234,5 @@ class FAQHealthCheckService:
             fragetyp_mix=mix_report,
             keyword_hygiene=kw_report,
             messages=messages,
-            checked_at=datetime.utcnow().isoformat(),
+            checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f"),
         )

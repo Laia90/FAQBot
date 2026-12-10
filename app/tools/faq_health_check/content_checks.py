@@ -1,4 +1,4 @@
-from app.models.faq_health import (
+from app.tools.faq_health_check.models import (
     FragetypMixIssue,
     FragetypMixReport,
     KeywordHygieneIssue,

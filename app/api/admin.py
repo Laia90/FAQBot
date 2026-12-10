@@ -3,13 +3,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 
 from app.auth.dependencies import require_roles
 from app.auth.identity import ROLE_ADMIN
-from app.services.update_service import UpdateService
-from app.services.eval_runs_service import EvalRunsService
+from app.update.service import UpdateService
+from app.eval.service import EvalRunsService
 from app.tools.faq_health_check import FAQHealthCheckService
-from app.models.faq_health import FAQHealthCheckRequest, FAQHealthCheckReport
-from app.dependencies.db_update import get_update_service
-from app.dependencies.eval_runs import get_eval_runs_service
-from app.dependencies.faq_health_check import get_faq_health_check_service
+from app.tools.faq_health_check.models import FAQHealthCheckRequest, FAQHealthCheckReport
+from app.update.dependencies import get_update_service
+from app.eval.dependencies import get_eval_runs_service
+from app.tools.faq_health_check.dependencies import get_faq_health_check_service
 from app.config.settings import get_settings
 
 logger = logging.getLogger(__name__)

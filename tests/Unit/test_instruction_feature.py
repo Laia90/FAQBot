@@ -4,12 +4,12 @@ import numpy as np
 import pytest
 
 from app.config.content_settings import content_config
-from app.quality.ranking.instruction_feature import (
+from app.chat.rag.quality.ranking.instruction_feature import (
     InstructionMatchFeature,
     build_instruction_features,
     cosine,
 )
-from app.vectorstores.models import SearchResult
+from app.shared.vectorstores.models import SearchResult
 from evaluation.eval_lib import CaseCache, case_reranked_scores
 from evaluation.parameter_tuning.matrices import build_matrices
 from evaluation.parameter_tuning.search import scores_kwargs

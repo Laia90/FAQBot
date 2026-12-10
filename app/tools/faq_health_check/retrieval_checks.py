@@ -2,13 +2,13 @@ import logging
 import numpy as np
 
 from app.config.settings import get_settings
-from app.models.faq_health import (
+from app.tools.faq_health_check.models import (
     LowMarginQuery,
     RetrievalMarginReport,
     SelfRetrievalFailure,
     SelfRetrievalReport,
 )
-from app.vectorstores.base import VectorStore
+from app.shared.vectorstores.base import VectorStore
 from app.tools.faq_health_check.progress_reporter import ProgressReporter
 
 logger = logging.getLogger(__name__)

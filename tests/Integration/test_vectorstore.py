@@ -3,8 +3,8 @@
 import pytest
 
 from app.config.settings import get_settings
-from app.vectorstores.chroma import ChromaVectorStore
-from app.vectorstores.models import VectorDocument
+from app.shared.vectorstores.chroma.chroma import ChromaVectorStore
+from app.shared.vectorstores.models import VectorDocument
 
 
 @pytest.mark.asyncio

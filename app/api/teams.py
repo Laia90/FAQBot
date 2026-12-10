@@ -5,13 +5,13 @@ from fastapi.responses import JSONResponse, Response
 from starlette.background import BackgroundTask
 
 from app.config.settings import get_settings
-from app.dependencies.teams import get_reply_sender, get_teams_service
+from app.teams.dependencies import get_reply_sender, get_teams_service
 from app.security.query_logging import get_query_logger
 from app.security.rate_limit import teams_rate_limit
-from app.teams.auth import BotTokenValidator, TeamAuthError, get_bot_token_validator
+from app.auth.teams import BotTokenValidator, TeamAuthError, get_bot_token_validator
 from app.teams.mapper import TeamsMapper, WELCOME_TEXT
 from app.teams.models import TeamsResponse
-from app.teams.reply_sender import BotConnectorSender, ReplySendError
+from app.teams.connector import BotConnectorSender, ReplySendError
 from app.teams.service import TeamsService
 
 logger = logging.getLogger(__name__)

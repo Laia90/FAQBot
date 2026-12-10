@@ -2,10 +2,10 @@
 
 import pytest
 
-from app.documents.faq_loader_csv import FAQLoaderCSV
-from app.documents.models import FAQDocument, TextDocument
-from app.documents.text_loader import TextLoader
-from app.exceptions.document import FAQLoadError
+from app.update.documents.faq_loader_csv import FAQLoaderCSV
+from app.update.documents.models import FAQDocument, TextDocument
+from app.update.documents.text_loader import TextLoader
+from app.shared.exceptions.document import FAQLoadError
 
 
 @pytest.mark.asyncio

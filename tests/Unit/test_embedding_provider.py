@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 from httpx import ConnectError, TimeoutException
 
-from app.embeddings import ollama_provider
-from app.exceptions.provider import (
+from app.shared.providers.embedding import ollama
+from app.shared.exceptions.provider import (
     ProviderError,
     ProviderTimeoutError,
     ProviderUnavailableError,
@@ -35,8 +35,8 @@ async def test_embed_returns_provider_embedding_and_sends_model_options(
             return SimpleNamespace(embeddings=[[0.1, 0.2]])
 
     client = FakeEmbeddingClient()
-    monkeypatch.setattr(ollama_provider, "AsyncClient", lambda: client)
-    provider = ollama_provider.OllamaEmbeddingProvider(model="test-model")
+    monkeypatch.setattr(ollama, "AsyncClient", lambda: client)
+    provider = ollama.OllamaEmbeddingProvider(model="test-model")
 
     embedding = await provider.embed("test text")
 
@@ -68,8 +68,8 @@ async def test_embed_translates_provider_errors(
     expected_error: type[ProviderError],
 ) -> None:
     client = FailingEmbeddingClient(source_error)
-    monkeypatch.setattr(ollama_provider, "AsyncClient", lambda: client)
-    provider = ollama_provider.OllamaEmbeddingProvider()
+    monkeypatch.setattr(ollama, "AsyncClient", lambda: client)
+    provider = ollama.OllamaEmbeddingProvider()
 
     with pytest.raises(expected_error) as raised:
         await provider.embed("test text")

@@ -29,7 +29,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.teams import router as teams_router
-from app.dependencies.teams import get_teams_service
+from app.teams.dependencies import get_teams_service
 from app.teams.models import TeamsResponse
 
 pytestmark = pytest.mark.skipif(

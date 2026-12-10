@@ -1,0 +1,105 @@
+# Diese Datei kann vom Büromanagement bearbeitet werden.
+# Die Texte in Anführungszeichen erscheinen im Chatbot, wenn keine
+# passende Antwort gefunden wurde bzw. das Antwort-Feld leer ist.
+
+standard_fallback: 'Keine relevanten Informationen gefunden.'
+keine_antwort: 'Keine Antwort gefunden.'
+
+# Die folgenden Filter werden verwendet, um die Absicht der Benutzeranfrage zu bestimmen. 
+# Dazu werden Reguläre Ausdrücke (Regex) verwendet, die bestimmte Schlüsselwörter oder Phrasen 
+# in der Anfrage erkennen. Die Reihenfolge der Filter ist wichtig, da sie in der Reihenfolge abgearbeitet werden. 
+fragetyp_filter:
+  Definition: '\b(was (ist|sind|heißt|bedeutet)\b|\bwas heißt\b)'
+  Zuständigkeit: '\b(wer\b|\bwen\b|\bzuständig\b|\bverantwortlich\b|\baufgaben übernimmt\b|\bwelches (büro|amt|team)\b)'
+  Zeit: '\b(wann\b|\bwie lange\b|\böffnungszeiten\b|\bbeginnt\b|\bendet\b|\bfrist\b|\btermin\b|\buhrzeit\b|\bpause\b|\bschließzeiten?)\b'
+  Menge: '\b(wieviel(en)?\b|\bwieviele?\b|\bwie viel\b|\bwie viele\b|\bwie oft\b|\banzahl\b|\bkapazität\b|\blimit\b|\bhäufigkeit)\b'
+  Ort: '\b(wo\b|\bwohin\b|\bwoher\b|\bspeicherort\b|\bpfad\b|\bordner\b|\bverzeichnis\b|\babgelegt\b|\bbefinden sich\b|\bstandort\b|\braum\b)'
+  Info: '\b(telefon\b|\bdurchwahl\b|\bemail\b|\badresse\b|\bnummer\b|\bwie (lautet|ist)\b)'
+  Problem: '\b(fehler\b|\berror\b|\bproblem\b|\bfunktioniert nicht\b|\bgeht nicht\b|\b(?:kann\s+(?:ich\s+|mir\s+|du\s+)?nicht|nicht\s+kann)\b|\bnicht\s+einloggen\b|\bgsperrt\b|\bstörung\b)'
+  Prozess: '\b(wie\b|\bum\b|\bbeantrage\b|\babgeben\b|\banleitung\b|\bschritt\b|\bausfüllen\b|\baufrufen\b)'
+fragetyp_fallback: 'Generell'
+
+# Query-seitige Facetten-Klassifikation über Zentroiden (gebildet aus den
+# Frage-Embeddings der Wissensbasis, automatisch beim DB-Update neu berechnet).
+# Jede Facette wird im Reranker als eigenes Feature über ihr Gewicht in der
+# ENV (CENTROID_FACET_WEIGHTS, Reihenfolge wie hier) ein-/ausgeschaltet –
+# Gewicht 0 = Feature inactive. Ist die Zentroid-Ähnlichkeit unsicher
+# (CENTROID_CONFIDENCE_FLOOR / _MARGIN in der ENV), klassifiziert optional
+# ein einzelner Decision-Model-Call die Query in die Labels der Facette.
+# metadata_key benennt das FAQ-Feld (und Metadata-Schlüssel) der Kandidaten.
+# HINWEIS: Facetten-Namen fließen in centroids.json ein — eine Umbenennung
+# erfordert einen DB-Update (Zentroid-Rebuild) und ist ein Hard Signal
+# (content_config-Digest) → Eval-Cache-Rebuild.
+centroid_facets:
+  thema:
+    metadata_key: subjects
+    multi_label: true
+    dm_prompt: 'Welche Frage behandelt dasselbe Thema wie die Nutzer-Frage?'
+
+# Der Prompt für das Decision-Model-Feature des Rerankers.
+# SPRACH-ABGLEICH: Die Nutzer-Queries und die Kandidaten-Fragen sind deutsch;
+# kleine Decision-Models (laya auf CPU) sparen Kapazität, wenn Instruktion
+# und Daten dieselbe Sprache haben. Aktuell ist die DEUTSCHE Variante aktiv,
+# die englische bleibt als Kommentar für den A/B-Vergleich:
+#
+# EN (4 Einträge): 'Which question is a structurally valid paraphrase of the user query?'
+#                  'Which question shares the identical information requirement as the user query?'
+#                  'Which question shares the identical constraints as the user query?'
+#                  'Which question shares the identical intent as the user query?'
+# HINWEIS: Ein Prompt-Wechsel ist ein Hard Signal → Cache-Rebuild nötig
+# (eval/…, --refresh-cache); der alte Cache kann aus dem Archiv der Run-DB
+# wiederhergestellt werden, solange der Prompt-Wortlaut unverändert bleibt.
+
+# Task-Instruktion für die EMBEDDING-Erzeugung der Nutzer-Frage (Qwen3,
+# asymmetrisches Retrieval): sie nennt dem Retrieval, wonach gesucht wird.
+# Wirkt NUR auf die Frage-Embeddings, nicht auf die Wissensbasis — eine
+# Änderung erfordert keinen DB-Import, macht aber die Evaluation zwangsläufig
+# unvergleichbar (Eval-Cache wird neu gebaut).
+# Leer = aus. Die ENV (EMBEDDING_QUERY_INSTRUCTION) überschreibt diesen Wert;
+# dort erzwingt der Sonderwert 'off' "aus", selbst wenn hier etwas steht.
+# NACH dem Instruktions-A/B (R1.1s EN vs. R1.1s-b DE, siehe docs/eval-runs.md)
+# hier die siegreiche Variante aktivieren, z. B.:
+#
+# embedding_query_instruction: 'Finde zu einer Nutzerfrage über den internen
+#   FAQ-Katalog den passenden FAQ-Eintrag, der die Frage beantwortet'
+#
+# EN-Variante: 'Given a user question about an internal company FAQ, retrieve
+#   the most relevant FAQ entry that answers it'
+embedding_query_instruction: ''
+
+# Aspekt-Instruktionen für die Instruktions-Features des Rerankers (R7,
+# DM-Ersatz): je Aspekt eine Task-Instruktion für das QUERY-Embedding; die
+# Kandidaten-Fragen tragen ihr festes, uninstruiertes Embedding. Aus der
+# Cos-Ähnlichkeit entsteht ein Bonus/Penalty-Score (Schwellwert-Bänder in der
+# ENV: INSTRUCTION_MATCH_THRESHOLD/_MARGIN/_BONUS/_PENALTY); die Gewichte
+# stehen positional in INSTRUCTION_ASPECT_WEIGHTS (Reihenfolge wie hier).
+# Ziel des Experiments: die DM-Generierungs-Calls durch Embed-Calls ersetzen.
+# Ein Instruktions-Textwechsel ist ein Hard Signal → Eval-Cache-Rebuild
+# (kein DB-Rebuild — KB-Embeddings bleiben uninstruiert).
+# Solange dieser Schlüssel fehlt (oder leer bleibt), sind die Features AUS.
+#
+# EN-Startpunkte (abgeleitet aus den EN-DM-Prompts):
+#
+# embedding_aspect_instructions:
+#   paraphrase: 'Which question is a structurally valid paraphrase of the user query?'
+#   information requirement: 'Which question shares the identical information requirement as the user query?'
+#   constraints: 'Which question shares the identical constraints as the user query?'
+#   intent: 'Which question shares the identical intent as the user query?'
+
+# R7.0: DE-Aspekt-Instruktionen aktiv (abgeleitet aus den DE-DM-Prompts,
+# im Stil der Query-Instruktion formuliert). DM ist im R7.0-Profil auf 0
+# gepinnt — diese Features ersetzen die DM-Calls durch Embed-Calls.
+embedding_aspect_instructions:
+  paraphrase: 'Finde die Frage, die eine inhaltlich gleichwertige Umschreibung der Nutzer-Frage ist'
+  information requirement: 'Finde die Frage, die dieselbe Information wie die Nutzer-Frage stellt'
+  constraints: 'Finde die Frage, die dieselben Randbedingungen wie die Nutzer-Frage hat'
+  intent: 'Finde die Frage, die dieselbe Absicht wie die Nutzer-Frage verfolgt'
+
+decision_model_prompt: 'Welche Kandidaten-Frage ist eine inhaltlich gleichwertige Umschreibung, die denselben Informationsbedarf, dieselben Randbedingungen und dieselbe Absicht wie die Nutzer-Frage hat?'
+alt: 'Welche dieser Fragen hat dieselbe Bedeutung wie die Nutzer-Frage?'
+
+decision_model_prompts:
+  paraphrase: 'Welche Frage ist eine inhaltlich gleichwertige Umschreibung der Nutzer-Frage?'
+  information requirement: 'Welche Frage stellt dieselbe Information wie die Nutzer-Frage?'
+  constraints: 'Welche Frage hat dieselben Randbedingungen wie die Nutzer-Frage?'
+  intent: 'Welche Frage verfolgt dieselbe Absicht wie die Nutzer-Frage?'

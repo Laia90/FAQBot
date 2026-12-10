@@ -1,7 +1,7 @@
 import logging
 import numpy as np
 
-from app.models.faq_health import (
+from app.tools.faq_health_check.models import (
     DuplicatePair,
     DuplicateReport,
     EmbeddingHealthReport,
@@ -9,7 +9,7 @@ from app.models.faq_health import (
     QuestionClusterReport,
 )
 from app.tools.faq_health_check.progress_reporter import ProgressReporter
-from app.vectorstores.base import VectorStore
+from app.shared.vectorstores.base import VectorStore
 
 logger = logging.getLogger(__name__)
 

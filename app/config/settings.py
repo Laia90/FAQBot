@@ -112,6 +112,24 @@ class Settings(BaseSettings):
     CHROMA_TEMP_PATH: str = "./temp_qa_db"
     DB_PATH: str = "../data/chroma"          # Wurzel der lokalen Wissensdatenbank (Chroma-Ordner, Zentroiden)
 
+    # --- Drei separate KB-Datenbanken für den Maintenance-Workflow ---
+    # Working-DB: Iteratives Bearbeiten durch KB-Maintainer (nie identisch mit Produktion)
+    KB_WORKING_PATH: str = "../data/chroma-working"
+    KB_WORKING_COLLECTION: str = "faq-kb-working"
+    # Staging-DB: Fertiger Kandidaten-Stand vor Produktiv-Update
+    KB_STAGING_PATH: str = "../data/chroma-staging"
+    KB_STAGING_COLLECTION: str = "faq-kb-staging"
+    # Produktion-DB: Live-System, wird vom Chat genutzt
+    KB_PRODUCTION_PATH: str = "../data/chroma"
+    KB_PRODUCTION_COLLECTION: str = "faq-kb-production"
+
+    # Beim Kopier-Befehl (Working→Staging, Staging→Produktion) mit Einträgen umgehen,
+    # die in der Quelle gelöscht wurden:
+    # "deprecate" = Eintrag im Ziel nicht physisch löschen, aber status='deprecated' setzen
+    # "delete"    = Eintrag physisch aus der Ziel-Collection entfernen
+    # Default im Code: deprecate; .env sollte auf delete gesetzt werden, falls gewünscht.
+    KB_COPY_ON_DELETE_MODE: str = "deprecate"
+
     # Query-Seitige Facetten-Klassifikation über Zentroide (Cascade).
     CENTROID_FILE_NAME: str = "centroids.json"   # liegt unter DB_PATH
     CENTROID_CONFIDENCE_FLOOR: float = 0.30      # nötige Cosine-Ähnlichkeit zum Top-Label

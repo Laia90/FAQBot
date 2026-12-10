@@ -14,8 +14,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.teams import router as teams_router
-from app.dependencies.teams import get_reply_sender, get_teams_service
-from app.teams.auth import BotTokenValidator, TeamAuthError
+from app.teams.dependencies import get_reply_sender, get_teams_service
+from app.auth.teams import BotTokenValidator, TeamAuthError, get_bot_token_validator
+from app.teams.models import TeamsResponse
 
 ISSUER = "https://api.botframework.com"
 APP_ID = "00000000-0000-0000-0000-000000000000"
@@ -142,8 +143,6 @@ def test_unknown_key_raises(rsa_keypair):
 class StubService:
 
     async def process_message(self, message):
-        from app.teams.models import TeamsResponse
-
         return TeamsResponse(conversation_id=message.conversation_id, text="Antwort")
 
 
@@ -154,8 +153,6 @@ class StubSender:
 
 
 def make_client(validator=None) -> TestClient:
-    from app.teams.auth import get_bot_token_validator
-
     service, sender = StubService(), StubSender()
     app = FastAPI()
     app.include_router(teams_router)

@@ -2,14 +2,14 @@
 
 import pytest
 
-from app.models.conversation import Conversation
-from app.models.message import ChatMessage
-from app.prompts.default import DefaultPromptProvider
-from app.prompts.pipeline import PromptPipeline
-from app.prompts.steps.conversation import ConversationStep
-from app.prompts.steps.current_user_message import CurrentUserMessageStep
-from app.prompts.steps.system_prompt import SystemPromptStep
-from app.services.rag_service import RagContext
+from app.chat.models.conversation import Conversation
+from app.chat.models.message import ChatMessage
+from app.chat.prompts.default import DefaultPromptProvider
+from app.chat.prompts.pipeline import PromptPipeline
+from app.chat.prompts.steps.conversation import ConversationStep
+from app.chat.prompts.steps.current_user_message import CurrentUserMessageStep
+from app.chat.prompts.steps.system_prompt import SystemPromptStep
+from app.chat.rag.service import RagContext
 
 
 @pytest.mark.asyncio

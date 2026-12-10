@@ -2,10 +2,10 @@
 
 import pytest
 
-from app.models.conversation import Conversation
-from app.models.message import ChatMessage
-from app.models.role import Role
-from app.repositories.memory import MemoryConversationRepository
+from app.chat.models.conversation import Conversation
+from app.chat.models.message import ChatMessage
+from app.chat.models.role import Role
+from app.chat.repositories.memory import MemoryConversationRepository
 
 
 @pytest.mark.asyncio

@@ -1,5 +1,5 @@
-from app.models.quick_answer import QuickAnswer
-from app.services.quick_chat_service import QuickChatService
+from app.chat.models.quick_answer import QuickAnswer
+from app.chat.quick.service import QuickChatService
 from app.teams.models import TeamsMessage, TeamsResponse
 
 

@@ -2,12 +2,12 @@
 
 import pytest
 
-from app.models.conversation import Conversation
-from app.models.message import ChatMessage
-from app.models.role import Role
-from app.services.chat_service import ChatService
-from app.services.rag_service import RagContext
-from app.vectorstores.models import SearchResult
+from app.chat.models.conversation import Conversation
+from app.chat.models.message import ChatMessage
+from app.chat.models.role import Role
+from app.chat.generativ.service import ChatService
+from app.chat.rag.service import RagContext
+from app.shared.vectorstores.models import SearchResult
 
 
 class FakeProvider:

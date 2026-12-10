@@ -2,8 +2,8 @@
 
 import pytest
 
-from app.quality.answerability.answerability_gate import AnswerabilityGate
-from app.vectorstores.models import SearchResult
+from app.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
+from app.shared.vectorstores.models import SearchResult
 
 
 def result(

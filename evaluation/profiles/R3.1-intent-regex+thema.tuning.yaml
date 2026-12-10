@@ -1,0 +1,7 @@
+# Retune the regex-intent mechanism and shared keyword feature.
+tune:
+  intent: true
+  keyword: true
+  decision_model: false
+  centroid: true
+  instruction: false

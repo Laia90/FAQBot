@@ -18,11 +18,11 @@ import pytest
 
 from app.config.content_settings import CentroidFacet
 from app.config.settings import get_settings
-from app.documents.faq_importer import FAQImporter
-from app.documents.faq_loader_csv import FAQLoaderCSV
-from app.quality.classification.centroid_store import CentroidStore
-from app.services.update_service import UpdateService
-from app.vectorstores.chroma import ChromaVectorStore
+from app.update.documents.faq_importer import FAQImporter
+from app.update.documents.faq_loader_csv import FAQLoaderCSV
+from app.chat.rag.quality.classification.centroid_store import CentroidStore
+from app.update.service import UpdateService
+from app.shared.vectorstores.chroma.chroma import ChromaVectorStore
 
 
 # ------------------------------------------------------------------ Helfer

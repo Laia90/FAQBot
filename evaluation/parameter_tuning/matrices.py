@@ -59,9 +59,10 @@ class FeatureMatrices:
         total = (
             self.base
             + intent_weight * (bonus * self.intent_bonus - penalty * self.intent_penalty)
-            + kw_weight * self.keyword[normalization]
             + self.dm @ np.asarray(dm_weights, dtype=float)
         )
+        if kw_weight != 0:
+            total = total + kw_weight * self.keyword[normalization]
         if centroid_facet_weights:
             if len(centroid_facet_weights) != len(self.centroid):
                 raise ValueError(

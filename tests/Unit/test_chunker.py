@@ -2,8 +2,8 @@
 
 import pytest
 
-from app.documents.chunker import DocumentChunker
-from app.documents.models import TextDocument
+from app.update.documents.chunker import DocumentChunker
+from app.update.documents.models import TextDocument
 
 
 def test_chunker_creates_overlapping_chunks() -> None:

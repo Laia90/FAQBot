@@ -4,8 +4,8 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from app.documents.faq_importer import FAQImporter
-from app.models.faq_health import FAQHealthCheckReport
+from app.update.documents.faq_importer import FAQImporter
+from app.tools.faq_health_check.models import FAQHealthCheckReport
 
 try:
     from app.config.settings import get_settings

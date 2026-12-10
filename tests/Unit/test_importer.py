@@ -1,12 +1,12 @@
 """Test conversion of FAQ and text documents into vector-store records."""
 
 import pytest
-from app.documents.chunker import DocumentChunker
-from app.documents.models import TextDocument
-from app.documents.faq_importer import FAQImporter
-from app.documents.models import FAQDocument, FAQEntry
-from app.documents.text_importer import TextImporter
-from app.vectorstores.models import VectorDocument
+from app.update.documents.chunker import DocumentChunker
+from app.update.documents.models import TextDocument
+from app.update.documents.faq_importer import FAQImporter
+from app.update.documents.models import FAQDocument, FAQEntry
+from app.update.documents.text_importer import TextImporter
+from app.shared.vectorstores.models import VectorDocument
 
 import evaluation.run_db as run_db
 

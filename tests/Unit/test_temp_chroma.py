@@ -2,9 +2,9 @@
 
 import pytest
 
-from app.exceptions.vectorstore import VectorStoreError
-from app.vectorstores.models import VectorDocument
-from app.vectorstores.temp_chroma import TempChromaStore
+from app.shared.exceptions.vectorstore import VectorStoreError
+from app.shared.vectorstores.models import VectorDocument
+from app.shared.vectorstores.chroma.temp_chroma import TempChromaStore
 
 
 @pytest.mark.asyncio

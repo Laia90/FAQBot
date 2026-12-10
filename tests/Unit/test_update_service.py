@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.services.update_service import UpdateService
+from app.update.service import UpdateService
 
 
 class MockLoader:
@@ -38,7 +38,7 @@ async def test_update_database_loads_and_imports_document(
     )
 
     monkeypatch.setattr(
-        "app.services.update_service.get_settings",
+        "app.update.service.get_settings",
         lambda: settings(),
     )
 

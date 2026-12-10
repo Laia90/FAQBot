@@ -5,17 +5,17 @@ import json
 import pytest
 
 from app.config.content_settings import CentroidFacet
-from app.documents.models import FAQEntry
-from app.quality.classification.centroid_store import CentroidStore
-from app.quality.classification.query_classifier import (
+from app.update.documents.models import FAQEntry
+from app.chat.rag.quality.classification.centroid_store import CentroidStore
+from app.chat.rag.quality.classification.query_classifier import (
     FacetClassifierConfig,
     QueryFacetClassifier,
 )
-from app.quality.ranking.centroid_feature import (
+from app.chat.rag.quality.ranking.centroid_feature import (
     CentroidMatchFeature,
     build_centroid_features,
 )
-from app.vectorstores.models import SearchResult
+from app.shared.vectorstores.models import SearchResult
 
 
 # ------------------------------------------------------------------ Helfer
@@ -421,7 +421,7 @@ async def test_reranker_keeps_zero_weight_centroid_feature_but_skips_prime(tmp_p
         facet=classifier.facets["fragetyp"],
         facet_name="fragetyp",
     )
-    from app.quality.ranking.reranker import Reranker
+    from app.chat.rag.quality.ranking.reranker import Reranker
 
     reranker = Reranker(features=[feature])
     assert feature in reranker._features
@@ -464,7 +464,7 @@ async def test_reranker_zero_weight_feature_gets_real_raw_score_when_group_activ
         facet=classifier.facets["thema"],
         facet_name="thema",
     )
-    from app.quality.ranking.reranker import Reranker
+    from app.chat.rag.quality.ranking.reranker import Reranker
 
     reranker = Reranker(features=[zero, active])
     reranked, breakdown = await reranker.rerank(
