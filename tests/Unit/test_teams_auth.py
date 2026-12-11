@@ -14,9 +14,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.teams import router as teams_router
-from app.teams.dependencies import get_reply_sender, get_teams_service
+from app.features.teams.dependencies import get_reply_sender, get_teams_service
 from app.auth.teams import BotTokenValidator, TeamAuthError, get_bot_token_validator
-from app.teams.models import TeamsResponse
+from app.features.teams.models import TeamsResponse
 
 ISSUER = "https://api.botframework.com"
 APP_ID = "00000000-0000-0000-0000-000000000000"

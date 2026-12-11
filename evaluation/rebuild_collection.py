@@ -17,11 +17,11 @@ from pathlib import Path
 
 from app.config.content_settings import content_config
 from app.config.settings import get_settings
-from app.update.documents.faq_importer import FAQImporter
-from app.update.documents.faq_loader_csv import FAQLoaderCSV
-from app.shared.providers.embedding.ollama import OllamaEmbeddingProvider
-from app.chat.rag.quality.classification.centroid_store import CentroidStore
-from app.shared.vectorstores.chroma.chroma import ChromaVectorStore
+from app.features.update.documents.faq_importer import FAQImporter
+from app.features.update.documents.faq_loader_csv import FAQLoaderCSV
+from app.adapters.providers.embedding.ollama import OllamaEmbeddingProvider
+from app.adapters.stores.centroid_store import CentroidStore
+from app.adapters.stores.vector.chroma.chroma import ChromaVectorStore
 
 
 async def main() -> None:

@@ -18,11 +18,12 @@ import pytest
 
 from app.config.content_settings import CentroidFacet
 from app.config.settings import get_settings
-from app.update.documents.faq_importer import FAQImporter
-from app.update.documents.faq_loader_csv import FAQLoaderCSV
-from app.chat.rag.quality.classification.centroid_store import CentroidStore
-from app.update.service import UpdateService
-from app.shared.vectorstores.chroma.chroma import ChromaVectorStore
+from app.features.update.documents.faq_importer import FAQImporter
+from app.features.update.documents.faq_loader_csv import FAQLoaderCSV
+from app.adapters.stores.centroid_store import CentroidStore
+from app.features.update.service import UpdateService
+from app.config.settings import get_settings
+from app.adapters.stores.vector.chroma.chroma import ChromaVectorStore
 
 
 # ------------------------------------------------------------------ Helfer
@@ -96,6 +97,7 @@ async def test_update_writes_chroma_and_centroids_and_deltas_are_incremental(
             embedding_provider=fake_embedding,
             vector_store=vector_store,
         ),
+        settings=get_settings(),
         centroid_store=centroid_store,
     )
 

@@ -1,14 +1,16 @@
 """Test conversion of FAQ and text documents into vector-store records."""
 
 import pytest
-from app.update.documents.chunker import DocumentChunker
-from app.update.documents.models import TextDocument
-from app.update.documents.faq_importer import FAQImporter
-from app.update.documents.models import FAQDocument, FAQEntry
-from app.update.documents.text_importer import TextImporter
-from app.shared.vectorstores.models import VectorDocument
+from app.features.update.documents.chunker import DocumentChunker
+from app.features.update.documents.models import TextDocument
+from app.features.update.documents.faq_importer import FAQImporter
+from app.features.update.documents.models import FAQDocument
+from app.core.models.faq import FAQEntry
+from app.features.update.documents.text_importer import TextImporter
+from app.adapters.stores.vector.models import VectorDocument
 
 import evaluation.run_db as run_db
+from app.config.settings import get_settings
 
 class MockEmbeddingProvider:
     def __init__(self):
@@ -195,7 +197,16 @@ async def test_faq_importer_stamps_source_version(tmp_path) -> None:
         ],
     )
     vector_store = StampingVectorStore()
-    importer = FAQImporter(MockEmbeddingProvider(), vector_store)
+    settings = get_settings()
+    importer = FAQImporter(
+        MockEmbeddingProvider(),
+        vector_store,
+        record_collection_update=lambda fingerprint, notes: run_db.record_collection_update(
+            fingerprint,
+            collection_name=settings.CHROMA_COLLECTION,
+            notes=notes,
+        ),
+    )
 
     await importer.import_data(faq)
 

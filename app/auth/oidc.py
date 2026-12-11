@@ -12,7 +12,7 @@ Konfiguration (Settings, nur relevant bei ``AUTH_BACKEND=oidc``):
 
 Zwei Zugangsarten teilen sich die Token-Validierung:
 
-- **Portal-Login** (``app.auth.routes``): Authorization-Code-Flow; die
+- **Portal-Login** (``app.api.auth``): Authorization-Code-Flow; die
   validierte Identity landet in der signierten Session — ``current_identity``
   liest sie VOR dem Provider (siehe dependencies/session).
 - **API/Bearer** (``OidcProvider.authenticate``): ``Authorization: Bearer

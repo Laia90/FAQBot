@@ -3,14 +3,14 @@ from fastapi.responses import StreamingResponse
 
 from app.auth.dependencies import require_roles
 from app.auth.identity import ROLE_ADMIN, ROLE_CHAT
-from app.chat.generativ.dependencies import get_chat_service
-from app.chat.quick.dependencies import get_quick_chat_service
-from app.chat.models.chat import ChatRequest, ChatResponse
+from app.features.chat.generativ.dependencies import get_chat_service
+from app.features.chat.quick.dependencies import get_quick_chat_service
+from app.features.chat.models.chat import ChatRequest, ChatResponse
 from app.security.query_filter import QueryFilter
 from app.security.query_logging import get_query_logger
-from app.security.rate_limit import portal_rate_limit
-from app.chat.generativ.service import ChatService
-from app.chat.quick.service import QuickChatService
+from app.api.rate_limit import portal_rate_limit
+from app.features.chat.generativ.service import ChatService
+from app.features.chat.quick.service import QuickChatService
 
 router = APIRouter(
     dependencies=[

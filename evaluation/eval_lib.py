@@ -31,13 +31,14 @@ from pathlib import Path
 import numpy as np
 
 from app.config.settings import get_settings
-from app.shared.providers.embedding.ollama import OllamaEmbeddingProvider
-from app.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
-from app.chat.rag.quality.ranking.keyword_feature import KeywordFeature
-from app.chat.rag.quality.ranking.reranker import Reranker
-from app.chat.rag.service import RagService
-from app.shared.vectorstores.chroma.chroma import ChromaVectorStore
-from app.shared.vectorstores.models import SearchResult
+from app.config.content_settings import load_content_config
+from app.adapters.dependencies import get_decision_provider, get_embedding_provider
+from app.features.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
+from app.features.chat.rag.quality.ranking.keyword_feature import KeywordFeature
+from app.features.chat.rag.quality.ranking.reranker import Reranker
+from app.features.chat.rag.service import RagService
+from app.adapters.stores.vector.chroma.chroma import ChromaVectorStore
+from app.adapters.stores.vector.models import SearchResult
 
 from evaluation import run_db
 
@@ -106,19 +107,29 @@ def create_rag_service() -> RagService:
     calibration gate.
     """
     settings = get_settings()
+    content = load_content_config(path=settings.CONTENT_CONFIG_FILE)
 
-    from app.chat.generativ.quality.ranking.feature_factory import build_rerank_features
-    features, dm_feature = build_rerank_features()
+    from app.features.chat.rag.dependencies import get_centroid_features
+    from app.features.chat.rag.quality.ranking.feature_factory import build_rerank_features
+    features, dm_feature = build_rerank_features(
+        embedding_provider=get_embedding_provider(),
+        decision_provider=get_decision_provider(),
+        centroid_features=get_centroid_features(),
+        settings=settings,
+        content_config=content,
+    )
     reranker = Reranker(features=features, dm_feature=dm_feature)
 
     return RagService(
-        embedding_provider=OllamaEmbeddingProvider(),
+        embedding_provider=get_embedding_provider(),
         vector_store=ChromaVectorStore(),
         reranker=reranker,
         answerability_gate=AnswerabilityGate(
             min_score=settings.RAG_MIN_SCORE,
             min_score_gap=settings.RAG_MIN_SCORE_GAP,
         ),
+        settings=settings,
+        content_config=content,
     )
 
 
@@ -193,7 +204,7 @@ async def build_cache(rows: list[dict], rag_service: RagService) -> list[CaseCac
         question = row["frage"]
         expected = row["erwartete_entry_id"].strip()
 
-        rr = await rag_service.quick_retrieve(question=question, eval=True)
+        rr = await rag_service.evaluate_quick_retrieval(question=question)
         cands = rr.chroma
 
         print(f"\r  case {i}/{len(rows)}", end="", flush=True)
@@ -308,8 +319,8 @@ async def _record_centroid_states(rag_service, question: str, cands) -> dict[str
     = 1.0 — the cache stays weight-independent, auch bei Profil-Armen mit
     BONUS/PENALTY = 0 (z. B. R3.0 Stripped-Baseline).
     """
-    from app.chat.rag.centroids import get_centroid_features
-    from app.chat.generativ.quality.ranking.centroid_feature import CentroidMatchFeature
+    from app.features.chat.rag.dependencies import get_centroid_features
+    from app.features.chat.rag.quality.ranking.centroid_feature import CentroidMatchFeature
 
     features = get_centroid_features()
     if not features:

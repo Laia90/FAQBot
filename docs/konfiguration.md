@@ -21,6 +21,7 @@ Die Laufzeitkonfiguration kommt aus Umgebungsvariablen und der `.env`-Datei. Das
 | `EMBEDDING_MODEL` | Embedding-Modell; Wechsel erfordert DB- **und** Zentroid-Rebuild | `qwen3-embedding:latest` (Code-Default in `settings.py`: `nomic-embed-text`) |
 | `EMBEDDING_QUERY_INSTRUCTION` | Override für die Query-Task-Instruktion (Qwen3, asymmetrisches Retrieval). Nicht-leer = überschreibt die `content_config.yaml`; der Wert wird **nur** auf Query-Embeddings angewendet (KB-Embeddings uninstruiert → kein DB-Rebuild). Sonderwert `off` = erzwingt "aus" auch bei gesetztem YAML-Wert (für A/B-Arme). Leer = der `content_config.yaml`-Wert gilt (auch: aus). Änderung der **effektiven** Instruktion = Hard Signal → Eval-Cache-Rebuild | leer (YAML-Wert gilt, Standard dort: aus) |
 | `DB_PATH` | Persistenter Chroma-Speicher (Chroma-Ordner und Zentroiden) | `../data/chroma` |
+| `EVAL_RUNS_DB` | Read-only Run-DB-Pfad für das Eval-Dashboard | `../eval/output/runs.db` |
 | `CHROMA_COLLECTION` | Name der persistenten Chroma-Collection | `faq-bot` |
 | `CHROMA_TEMP_PATH` | Präfix/Pfad für temporäre QA-Collections | `./temp_qa_db` |
 | `RAG_TOP_K` | Anzahl der Kandidaten für RAG-Kontext | `5` |

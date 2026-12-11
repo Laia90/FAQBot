@@ -275,7 +275,7 @@ def oidc_client(monkeypatch, rsa_keys):
     # token_urlsafe liefert abwechselnd state/nonce (login setzt beide).
     values = iter(["state-fixed", "nonce-fixed", "state-2", "nonce-2"])
     monkeypatch.setattr(
-        "app.auth.routes.secrets.token_urlsafe",
+        "app.api.auth.secrets.token_urlsafe",
         lambda nbytes=32: next(values),
     )
     monkeypatch.setattr(
@@ -292,7 +292,7 @@ def oidc_client(monkeypatch, rsa_keys):
 
     app = FastAPI()
     app.add_middleware(SessionMiddleware, secret_key="test-secret", same_site="lax")
-    from app.auth.routes import router as auth_router
+    from app.api.auth import router as auth_router
 
     app.include_router(auth_router)
     return TestClient(app, raise_server_exceptions=False, follow_redirects=False)
@@ -349,7 +349,7 @@ def test_oidc_login_unconfigured_returns_501(monkeypatch):
 
     app = FastAPI()
     app.add_middleware(SessionMiddleware, secret_key="test-secret", same_site="lax")
-    from app.auth.routes import router as auth_router
+    from app.api.auth import router as auth_router
 
     app.include_router(auth_router)
     client = TestClient(app, raise_server_exceptions=False, follow_redirects=False)

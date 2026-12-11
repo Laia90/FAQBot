@@ -3,7 +3,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.config.settings import Settings
-from app.middleware.profiling.profiler import Profiler
+from app.profiling.profiler import Profiler
 
 
 @pytest.mark.asyncio
@@ -18,7 +18,7 @@ async def test_profiler_does_not_record_requests_by_default(
         PROFILER_OUTPUT_PATH=str(tmp_path / "profile.html"),
     )
     monkeypatch.setattr(
-        "app.middleware.profiling.profiler.get_settings",
+        "app.profiling.profiler.get_settings",
         lambda: settings,
     )
     profiler = Profiler({"/chat"})

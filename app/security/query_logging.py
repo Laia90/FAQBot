@@ -20,7 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 import threading
 
-from app.config.settings import get_settings
+from app.config.settings import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +39,12 @@ class QueryLogRecord:
 class QueryLogger:
     """Schreibt Query-Log-Records als JSONL, mode-abhängig."""
 
-    def __init__(self, log_file: str | Path | None = None, mode: str | None = None):
-        settings = get_settings()
+    def __init__(
+        self,
+        settings: Settings,
+        log_file: str | Path | None = None,
+        mode: str | None = None,
+    ):
         self._mode = (mode or settings.QUERY_LOGGING).strip().lower()
         if self._mode not in _MODES:
             logger.warning("Unbekannter QUERY_LOGGING-Modus '%s' — Logging aus.", self._mode)
@@ -93,4 +97,4 @@ def _utc_now() -> str:
 @lru_cache(maxsize=1)
 def get_query_logger() -> QueryLogger:
     """Prozessweiter Logger aus den Settings (Singleton)."""
-    return QueryLogger()
+    return QueryLogger(settings=get_settings())

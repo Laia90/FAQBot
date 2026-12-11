@@ -2,12 +2,13 @@
 
 import pytest
 
-from app.chat.models.conversation import Conversation
-from app.chat.models.message import ChatMessage
-from app.chat.models.role import Role
-from app.chat.generativ.service import ChatService
-from app.chat.rag.service import RagContext
-from app.shared.vectorstores.models import SearchResult
+from app.features.chat.models.conversation import Conversation
+from app.core.models.chat import ChatMessage
+from app.core.models.chat import Role
+from app.features.chat.generativ.service import ChatService
+from app.features.chat.prompts.context import RagContext
+from app.adapters.stores.vector.models import SearchResult
+from app.config.settings import get_settings
 
 
 class FakeProvider:
@@ -108,6 +109,7 @@ def create_service(
         repository=repository,
         prompt_pipeline=FakePromptPipeline(),
         rag_service=rag_service or FakeRagService(),
+        settings=get_settings(),
     )
     service.max_turns = 5
 

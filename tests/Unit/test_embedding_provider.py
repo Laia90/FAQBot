@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 from httpx import ConnectError, TimeoutException
 
-from app.shared.providers.embedding import ollama
-from app.shared.exceptions.provider import (
+from app.adapters.providers.embedding import ollama
+from app.core.exceptions.provider import (
     ProviderError,
     ProviderTimeoutError,
     ProviderUnavailableError,

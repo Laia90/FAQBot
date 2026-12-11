@@ -5,11 +5,11 @@ from uuid import uuid4
 import pytest
 
 from app.config.settings import get_settings
-from app.update.documents.chunker import DocumentChunker
-from app.update.documents.models import TextDocument
-from app.update.documents.text_importer import TextImporter
-from app.shared.providers.embedding.ollama import OllamaEmbeddingProvider
-from app.shared.vectorstores.chroma.chroma import ChromaVectorStore
+from app.features.update.documents.chunker import DocumentChunker
+from app.features.update.documents.models import TextDocument
+from app.features.update.documents.text_importer import TextImporter
+from app.adapters.providers.embedding.ollama import OllamaEmbeddingProvider
+from app.adapters.stores.vector.chroma.chroma import ChromaVectorStore
 
 
 @pytest.mark.asyncio

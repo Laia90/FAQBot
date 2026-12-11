@@ -7,20 +7,20 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 
-from app.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
+from app.features.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
 from app.config.content_settings import load_content_config
 from app.config.settings import get_settings
-from app.update.documents.faq_importer import FAQImporter
-from app.update.documents.faq_loader_csv import FAQLoaderCSV
-from app.shared.providers.embedding.ollama import OllamaEmbeddingProvider
-from app.shared.providers.decision_model.ollama import OllamaDecisionProvider
-from app.chat.rag.quality.ranking.decision_model_feature import DecisionModelFeature
-from app.chat.rag.quality.ranking.dm_single_feature import DMSingleFeature
-from app.chat.rag.quality.ranking.intent_feature import IntentFeature
-from app.chat.rag.quality.ranking.keyword_feature import KeywordFeature
-from app.chat.rag.quality.ranking.reranker import Reranker
-from app.chat.rag.service import RagService
-from app.shared.vectorstores.chroma.chroma import ChromaVectorStore
+from app.features.update.documents.faq_importer import FAQImporter
+from app.features.update.documents.faq_loader_csv import FAQLoaderCSV
+from app.adapters.providers.embedding.ollama import OllamaEmbeddingProvider
+from app.adapters.providers.decision_model.ollama import OllamaDecisionProvider
+from app.features.chat.rag.quality.ranking.decision_model_feature import DecisionModelFeature
+from app.features.chat.rag.quality.ranking.dm_single_feature import DMSingleFeature
+from app.features.chat.rag.quality.ranking.intent_feature import IntentFeature
+from app.features.chat.rag.quality.ranking.keyword_feature import KeywordFeature
+from app.features.chat.rag.quality.ranking.reranker import Reranker
+from app.features.chat.rag.service import RagService
+from app.adapters.stores.vector.chroma.chroma import ChromaVectorStore
 
 
 FAQ_FIXTURE_CSV = Path(__file__).parents[1] / "fixtures" / "rag_relevance_faq.csv"
@@ -80,6 +80,8 @@ async def rag_service(tmp_path, monkeypatch) -> AsyncGenerator[RagService, None]
             min_score=settings.RAG_MIN_SCORE,
             min_score_gap=settings.RAG_MIN_SCORE_GAP,
         ),
+        settings=settings,
+        content_config=content,
     )
 
     yield service

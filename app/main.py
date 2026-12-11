@@ -9,25 +9,32 @@ from starlette.middleware.sessions import SessionMiddleware
 from fastapi import Request
 from app.middleware.logging import logging_middleware
 from app.middleware.proxy import ProxySecurityMiddleware
-from app.middleware.profiling.profiler import profiler
+from app.profiling.dependencies import get_profiler
 
 from app.api.chat import router as chat_router
 from app.config.settings import get_settings
 from app.config.logging import configure_logging
-from app.shared.exceptions.handlers import register_exception_handlers
+from app.api.error_handlers import register_exception_handlers
 from app.api.teams import router as teams_router
 from app.api.admin import router as admin_router
-from app.api.kb import router as kb_router
-from app.auth.routes import router as auth_router
+from app.api.auth import router as auth_router
+from app.features.chat.generativ.dependencies import get_chat_service
+from app.features.chat.quick.dependencies import get_quick_chat_service
+from app.features.teams.dependencies import get_teams_service
 
 # Configure logging and load application settings
 configure_logging()
 settings = get_settings()
+profiler = get_profiler()
 
 
 # Set up the lifespan context manager to handle startup and shutdown events
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Warm the interactive channel graph before accepting requests.
+    get_chat_service()
+    get_quick_chat_service()
+    get_teams_service()
     run_measurement_started = False
     if settings.ENABLE_PROFILER and settings.PROFILER_RUN_ID:
         profiler.start_run_measurement(settings.PROFILER_RUN_ID)
@@ -102,5 +109,4 @@ register_exception_handlers(app)
 app.include_router(chat_router)
 app.include_router(teams_router)
 app.include_router(admin_router)
-app.include_router(kb_router)
 app.include_router(auth_router)

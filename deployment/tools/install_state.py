@@ -96,8 +96,8 @@ def _check_run_db() -> int:
 
 def _expected_source_fingerprint(source_path: Path) -> str:
     """Inhalts-Fingerprint der konfigurierten FAQ-Quelle (ohne Embeddings)."""
-    from app.update.documents.faq_importer import FAQImporter
-    from app.update.documents.faq_loader_csv import FAQLoaderCSV
+    from app.features.update.documents.faq_importer import FAQImporter
+    from app.features.update.documents.faq_loader_csv import FAQLoaderCSV
 
     faq = asyncio.run(FAQLoaderCSV().load(str(source_path)))
     return FAQImporter.source_fingerprint([entry.id for entry in faq.entries])

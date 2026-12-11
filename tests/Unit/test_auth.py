@@ -175,7 +175,7 @@ def session_client():
     app.add_middleware(SessionMiddleware, secret_key="test-secret", same_site="lax")
     app.include_router(admin_router)
     app.include_router(chat_router)
-    from app.auth.routes import router as auth_router
+    from app.api.auth import router as auth_router
 
     app.include_router(auth_router)
     return TestClient(app, raise_server_exceptions=False, follow_redirects=False)
@@ -238,7 +238,7 @@ def test_forged_session_cookie_is_rejected(session_client, auth_backend):
     forge_app.add_middleware(
         SessionMiddleware, secret_key="attacker-secret", same_site="lax"
     )
-    from app.auth.routes import router as auth_router
+    from app.api.auth import router as auth_router
 
     forge_app.include_router(auth_router)
     forge_client = TestClient(forge_app, follow_redirects=False)

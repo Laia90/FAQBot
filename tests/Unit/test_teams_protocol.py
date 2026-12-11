@@ -8,10 +8,11 @@ HTTP-Connector, keine .env-Abhängigkeit).
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from app.config.settings import get_settings
 
 from app.api.teams import router as teams_router
-from app.teams.dependencies import get_reply_sender, get_teams_service
-from app.teams.models import TeamsResponse
+from app.features.teams.dependencies import get_reply_sender, get_teams_service
+from app.features.teams.models import TeamsResponse
 
 
 def message_activity(**overrides) -> dict:
@@ -65,37 +66,37 @@ def stubs():
 
 
 def test_message_from_user_is_processable():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
-    assert TeamsMapper.is_processable_activity(message_activity())
+    assert TeamsMapper(get_settings()).is_processable_activity(message_activity())
 
 
 def test_non_message_activity_is_not_processable():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
-    assert not TeamsMapper.is_processable_activity(
+    assert not TeamsMapper(get_settings()).is_processable_activity(
         message_activity(type="conversationUpdate")
     )
 
 
 def test_bot_echo_is_not_processable():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
-    assert not TeamsMapper.is_processable_activity(
+    assert not TeamsMapper(get_settings()).is_processable_activity(
         message_activity(**{"from": {"id": "bot-1", "name": "FAQ-Bot", "role": "bot"}})
     )
 
 
 def test_empty_text_is_not_processable():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
-    assert not TeamsMapper.is_processable_activity(message_activity(text="   "))
+    assert not TeamsMapper(get_settings()).is_processable_activity(message_activity(text="   "))
 
 
 def test_from_payload_maps_all_fields():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
-    message = TeamsMapper().from_payload(message_activity())
+    message = TeamsMapper(get_settings()).from_payload(message_activity())
 
     assert message.conversation_id == "conv-1"
     assert message.user_id == "user-1"
@@ -106,11 +107,11 @@ def test_from_payload_maps_all_fields():
 
 
 def test_to_reply_activity_mirrors_sender_and_recipient():
-    from app.teams.mapper import TeamsMapper
-    from app.teams.models import TeamsResponse
+    from app.features.teams.mapper import TeamsMapper
+    from app.features.teams.models import TeamsResponse
 
     source = message_activity()
-    reply = TeamsMapper().to_reply_activity(
+    reply = TeamsMapper(get_settings()).to_reply_activity(
         TeamsResponse(conversation_id="conv-1", text="Antwort"), source
     )
 
@@ -138,9 +139,9 @@ def accepted_response() -> TeamsResponse:
 
 
 def test_card_contains_question_answer_and_source():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
-    card = TeamsMapper().build_card(accepted_response())
+    card = TeamsMapper(get_settings()).build_card(accepted_response())
 
     assert card["type"] == "AdaptiveCard"
     assert card["version"] == "1.4"
@@ -152,9 +153,9 @@ def test_card_contains_question_answer_and_source():
 
 
 def test_fallback_card_is_plain_text_without_source():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
-    card = TeamsMapper().build_card(
+    card = TeamsMapper(get_settings()).build_card(
         TeamsResponse(conversation_id="conv-1", text="Keine passende Antwort.")
     )
 
@@ -163,9 +164,9 @@ def test_fallback_card_is_plain_text_without_source():
 
 
 def test_reply_activity_carries_card_attachment_when_accepted():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
-    reply = TeamsMapper().to_reply_activity(
+    reply = TeamsMapper(get_settings()).to_reply_activity(
         accepted_response(), message_activity()
     )
 
@@ -178,10 +179,10 @@ def test_reply_activity_carries_card_attachment_when_accepted():
 
 
 def test_reply_activity_has_no_attachment_on_fallback():
-    from app.teams.mapper import TeamsMapper
-    from app.teams.models import TeamsResponse
+    from app.features.teams.mapper import TeamsMapper
+    from app.features.teams.models import TeamsResponse
 
-    reply = TeamsMapper().to_reply_activity(
+    reply = TeamsMapper(get_settings()).to_reply_activity(
         TeamsResponse(conversation_id="conv-1", text="Keine passende Antwort."),
         message_activity(),
     )
@@ -193,36 +194,36 @@ def test_reply_activity_has_no_attachment_on_fallback():
 
 
 def test_clean_text_strips_at_mention_and_decodes_entities():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
     raw = "<at>FAQ-Bot</at> Wie &amp; wo beantrage ich Urlaub?"
-    assert TeamsMapper.clean_text(raw) == "Wie & wo beantrage ich Urlaub?"
+    assert TeamsMapper(get_settings()).clean_text(raw) == "Wie & wo beantrage ich Urlaub?"
 
 
 def test_clean_text_rejects_control_characters():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
-    assert TeamsMapper.clean_text("Frage\x00mit Steuerzeichen") is None
+    assert TeamsMapper(get_settings()).clean_text("Frage\x00mit Steuerzeichen") is None
 
 
 def test_clean_text_rejects_overlong_question():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
     long_text = "x" * 501
-    assert TeamsMapper.clean_text(long_text) is None
-    assert TeamsMapper.clean_text("x" * 500) is not None
+    assert TeamsMapper(get_settings()).clean_text(long_text) is None
+    assert TeamsMapper(get_settings()).clean_text("x" * 500) is not None
 
 
 def test_clean_text_rejects_whitespace_only():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
-    assert TeamsMapper.clean_text("   ") is None
+    assert TeamsMapper(get_settings()).clean_text("   ") is None
 
 
 def test_from_payload_carries_cleaned_text():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
-    message = TeamsMapper().from_payload(
+    message = TeamsMapper(get_settings()).from_payload(
         message_activity(text="<at>FAQ-Bot</at> Urlaub &amp; Feiertage?")
     )
     assert message.text == "Urlaub & Feiertage?"
@@ -245,7 +246,7 @@ def bot_join_activity(**overrides) -> dict:
 
 
 def test_bot_join_detected_only_for_bot_member():
-    from app.teams.mapper import TeamsMapper
+    from app.features.teams.mapper import TeamsMapper
 
     assert TeamsMapper.is_bot_join(bot_join_activity())
     assert not TeamsMapper.is_bot_join(
@@ -312,7 +313,7 @@ def test_endpoint_skips_typing_when_disabled(stubs, monkeypatch):
 
 
 def test_typing_failure_does_not_break_the_reply(stubs, monkeypatch):
-    from app.teams.connector import ReplySendError
+    from app.features.teams.connector import ReplySendError
 
     client, service, sender = stubs
 
@@ -439,7 +440,7 @@ def test_endpoint_ignores_bot_echo(stubs):
 
 
 def test_endpoint_returns_200_when_reply_delivery_fails(stubs, monkeypatch):
-    from app.teams.connector import ReplySendError
+    from app.features.teams.connector import ReplySendError
 
     client, service, sender = stubs
 

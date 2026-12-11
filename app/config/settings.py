@@ -111,6 +111,7 @@ class Settings(BaseSettings):
     CHROMA_COLLECTION: str = "faq-bot"
     CHROMA_TEMP_PATH: str = "./temp_qa_db"
     DB_PATH: str = "../data/chroma"          # Wurzel der lokalen Wissensdatenbank (Chroma-Ordner, Zentroiden)
+    EVAL_RUNS_DB: str = "../eval/output/runs.db"  # optionale Run-DB fürs Dashboard
 
     # --- Drei separate KB-Datenbanken für den Maintenance-Workflow ---
     # Working-DB: Iteratives Bearbeiten durch KB-Maintainer (nie identisch mit Produktion)

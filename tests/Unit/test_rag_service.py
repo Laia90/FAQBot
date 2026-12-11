@@ -5,10 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from app.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
-from app.chat.rag.quality.ranking.reranker import Reranker
-from app.chat.rag.service import RagService, RagContext
-from app.shared.vectorstores.models import SearchResult
+from app.features.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
+from app.features.chat.rag.quality.ranking.reranker import Reranker
+from app.features.chat.rag.service import RagService
+from app.features.chat.prompts.context import RagContext
+from app.adapters.stores.vector.models import SearchResult
 from app.config.content_settings import load_content_config
 
 CONTENT_CONFIG_PATH = Path(__file__).parents[2] / "content_config.yaml"
@@ -42,11 +43,6 @@ def create_service(monkeypatch, documents: list) -> RagService:
     )
     settings = settings_type()
 
-    monkeypatch.setattr(
-        "app.chat.rag.service.get_settings",
-        lambda: settings,
-    )
-
     return RagService(
         embedding_provider=FakeEmbeddingProvider(),
         vector_store=FakeVectorStore(documents),
@@ -55,6 +51,8 @@ def create_service(monkeypatch, documents: list) -> RagService:
             min_score=settings.RAG_MIN_SCORE,
             min_score_gap=0.1,
         ),
+        settings=settings,
+        content_config=load_content_config(path=CONTENT_CONFIG_PATH),
     )
 
 
@@ -227,7 +225,7 @@ async def test_retrieval_logs_do_not_include_question_text(
     service = create_service(monkeypatch, [result(0.9)])
     question = "sensitive-question-marker"
 
-    with caplog.at_level(logging.INFO, logger="app.services.rag_service"):
+    with caplog.at_level(logging.INFO, logger="app.features.chat.rag.service"):
         await service.quick_retrieve(question)
         await service.retrieve(question)
 

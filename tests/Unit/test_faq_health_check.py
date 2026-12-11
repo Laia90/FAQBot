@@ -7,8 +7,9 @@ import numpy as np
 import pytest
 
 from app.config.content_settings import content_config
-from app.update.documents.models import FAQDocument, FAQEntry
-from app.tools.faq_health_check.models import (
+from app.features.update.documents.models import FAQDocument
+from app.core.models.faq import FAQEntry
+from app.features.tools.faq_health_check.models import (
     DuplicatePair,
     DuplicateReport,
     EmbeddingHealthReport,
@@ -17,13 +18,13 @@ from app.tools.faq_health_check.models import (
     SelfRetrievalFailure,
     SelfRetrievalReport,
 )
-from app.tools.faq_health_check import FAQHealthCheckService
-from app.tools.faq_health_check.content_checks import ContentQualityChecks
-from app.tools.faq_health_check.progress_reporter import ProgressReporter
-from app.tools.faq_health_check.report_store import HealthCheckReportStore
-from app.tools.faq_health_check.retrieval_checks import RetrievalChecks
-from app.tools.faq_health_check.vector_checks import VectorQualityChecks
-from app.shared.vectorstores.models import SearchResult
+from app.features.tools.faq_health_check import FAQHealthCheckService
+from app.features.tools.faq_health_check.content_checks import ContentQualityChecks
+from app.features.tools.faq_health_check.progress_reporter import ProgressReporter
+from app.features.tools.faq_health_check.report_store import HealthCheckReportStore
+from app.features.tools.faq_health_check.retrieval_checks import RetrievalChecks
+from app.features.tools.faq_health_check.vector_checks import VectorQualityChecks
+from app.adapters.stores.vector.models import SearchResult
 
 
 class FakeEmbeddingProvider:

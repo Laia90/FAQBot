@@ -6,11 +6,11 @@ from types import SimpleNamespace
 import pytest
 
 from app.config.content_settings import content_config
-from app.shared.providers.decision_model.models import DecisionResult
-from app.chat.rag.quality.ranking.decision_model_feature import DecisionModelFeature
-from app.chat.rag.quality.ranking.dm_single_feature import DMSingleFeature
-from app.chat.rag.quality.ranking.reranker import Reranker
-from app.shared.vectorstores.models import SearchResult
+from app.adapters.providers.decision_model.models import DecisionResult
+from app.features.chat.rag.quality.ranking.decision_model_feature import DecisionModelFeature
+from app.features.chat.rag.quality.ranking.dm_single_feature import DMSingleFeature
+from app.features.chat.rag.quality.ranking.reranker import Reranker
+from app.adapters.stores.vector.models import SearchResult
 
 
 class FakeDecisionProvider:

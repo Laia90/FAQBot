@@ -29,8 +29,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.teams import router as teams_router
-from app.teams.dependencies import get_teams_service
-from app.teams.models import TeamsResponse
+from app.features.teams.dependencies import get_teams_service
+from app.features.teams.models import TeamsResponse
 
 pytestmark = pytest.mark.skipif(
     __import__("os").environ.get("TEAMS_FAKE_CHANNEL") != "1",
@@ -341,7 +341,7 @@ def test_loading_card_placeholder_is_updated_with_final_card(bot, fake_channel):
 def test_loading_card_falls_back_to_post_when_update_fails(
     bot, fake_channel, monkeypatch
 ):
-    from app.teams.reply_sender import BotConnectorSender, ReplySendError
+    from app.features.teams.connector import BotConnectorSender, ReplySendError
 
     client, service, settings = bot
     settings.TEAMS_TYPING_INDICATOR = False

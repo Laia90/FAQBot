@@ -23,6 +23,8 @@ import os
 import httpx
 import pytest
 
+from app.config.settings import get_settings
+
 pytestmark = pytest.mark.skipif(
     os.environ.get("TEAMS_INTEGRATION") != "1",
     reason=(
@@ -33,6 +35,7 @@ pytestmark = pytest.mark.skipif(
 
 APP_URL = os.environ.get("TEAMS_TEST_APP_URL", "http://localhost:8000")
 TEST_TOKEN = os.environ.get("TEAMS_TEST_TOKEN", "")
+APP_ID = get_settings().TEAMS_MICROSOFT_APP_ID
 
 
 def auth_headers() -> dict:
@@ -74,6 +77,12 @@ async def test_teams_activity_with_mention_and_entities_gets_answered():
     werden (nicht im HTTP-Body) — genau der Weg, den der Playground im
     expectReplies-Modus nie übt.
     """
+
+    if not APP_ID:
+        pytest.fail(
+            "TEAMS_MICROSOFT_APP_ID fehlt in der .env; "
+            "der Live-Test benötigt die App-ID der Bot-Registrierung."
+        )
 
     activity = teams_activity("<at>FAQ-Bot</at> Wie &amp; wo beantrage ich Urlaub?")
     async with httpx.AsyncClient(timeout=60) as client:

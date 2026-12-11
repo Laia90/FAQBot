@@ -197,8 +197,8 @@ def _package_settings_and_snapshot(config_file: Path):
 
 
 def _faq_fingerprint(path: Path) -> str:
-    from app.documents.faq_importer import FAQImporter
-    from app.documents.faq_loader_csv import FAQLoaderCSV
+    from app.features.update.documents.faq_importer import FAQImporter
+    from app.features.update.documents.faq_loader_csv import FAQLoaderCSV
 
     faq = asyncio.run(FAQLoaderCSV().load(str(path)))
     return FAQImporter.source_fingerprint([entry.id for entry in faq.entries])

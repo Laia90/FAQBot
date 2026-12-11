@@ -19,8 +19,8 @@ from chromadb import PersistentClient
 
 import evaluation.run_db as run_db
 from app.config.settings import get_settings
-from app.update.documents.faq_importer import FAQImporter
-from app.update.documents.faq_loader_csv import FAQLoaderCSV
+from app.features.update.documents.faq_importer import FAQImporter
+from app.features.update.documents.faq_loader_csv import FAQLoaderCSV
 
 
 def _load_install_state():

@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from app.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
+from app.features.chat.rag.quality.answerability.answerability_gate import AnswerabilityGate
 
 from evaluation.eval_lib import CaseCache, case_ranked_documents
 

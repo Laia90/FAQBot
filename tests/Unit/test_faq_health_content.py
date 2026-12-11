@@ -8,14 +8,14 @@ import pytest
 from types import SimpleNamespace
 
 from app.config.content_settings import content_config
-from app.update.documents.models import FAQEntry
-from app.tools.faq_health_check import FAQHealthCheckService
-from app.tools.faq_health_check.content_checks import ContentQualityChecks
-from app.tools.faq_health_check.progress_reporter import ProgressReporter
-from app.tools.faq_health_check.report_store import HealthCheckReportStore
-from app.tools.faq_health_check.retrieval_checks import RetrievalChecks
-from app.tools.faq_health_check.vector_checks import VectorQualityChecks
-from app.tools.faq_health_check import vector_checks as vector_checks_module
+from app.core.models.faq import FAQEntry
+from app.features.tools.faq_health_check import FAQHealthCheckService
+from app.features.tools.faq_health_check.content_checks import ContentQualityChecks
+from app.features.tools.faq_health_check.progress_reporter import ProgressReporter
+from app.features.tools.faq_health_check.report_store import HealthCheckReportStore
+from app.features.tools.faq_health_check.retrieval_checks import RetrievalChecks
+from app.features.tools.faq_health_check.vector_checks import VectorQualityChecks
+from app.features.tools.faq_health_check import vector_checks as vector_checks_module
 
 
 class FakeEmbeddingProvider:

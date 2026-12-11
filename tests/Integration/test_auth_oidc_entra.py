@@ -132,7 +132,7 @@ def test_entra_full_portal_login():
         SessionMiddleware, secret_key=settings.AUTH_SESSION_SECRET or "it-secret",
         same_site="lax",
     )
-    from app.auth.routes import router as auth_router
+    from app.api.auth import router as auth_router
 
     app.include_router(auth_router)
 

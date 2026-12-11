@@ -5,12 +5,12 @@ from types import SimpleNamespace
 import pytest
 from httpx import ConnectError, TimeoutException
 
-from app.shared.exceptions.provider import (
+from app.core.exceptions.provider import (
     ProviderError,
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
-from app.shared.providers.decision_model import ollama
+from app.adapters.providers.decision_model import ollama
 
 
 class FakeDecisionClient:

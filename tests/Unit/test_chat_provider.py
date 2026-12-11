@@ -6,14 +6,14 @@ from types import SimpleNamespace
 import pytest
 from httpx import ConnectError, ReadTimeout
 
-from app.shared.exceptions.provider import (
+from app.core.exceptions.provider import (
     ProviderError,
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
-from app.chat.models.message import ChatMessage
-from app.chat.models.role import Role
-from app.shared.providers.llm import ollama
+from app.core.models.chat import ChatMessage
+from app.core.models.chat import Role
+from app.adapters.providers.llm import ollama
 from app.config.settings import get_settings
 
 

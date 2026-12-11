@@ -18,9 +18,6 @@ from dataclasses import dataclass
 import threading
 import time
 
-from fastapi import HTTPException, Request
-
-from app.auth.dependencies import current_identity
 from app.config.settings import get_settings
 
 
@@ -60,15 +57,6 @@ class RateLimiter:
                         del self._windows[stale]
             return True
 
-    def check_or_429(self, key: str) -> None:
-        """``allow`` mit HTTP-Semantik: 429 bei Überschreitung."""
-        if not self.allow(key):
-            raise HTTPException(
-                status_code=429,
-                detail=f"Rate limit exceeded ({self.per_minute}/min on {self.channel}).",
-            )
-
-
 def _per_minute(value: int) -> int:
     """Settings-Wert lesen (lazy, testbar per Env-Override)."""
     return max(0, int(value))
@@ -96,27 +84,3 @@ def get_teams_limiter() -> RateLimiter:
             channel="teams",
         )
     return _teams_limiter
-
-
-async def portal_rate_limit(request: Request) -> None:
-    """Dependency für Portal-Endpoints: Schlüssel = Auth-Principal."""
-    limiter = get_portal_limiter()
-    if limiter.per_minute <= 0:
-        return
-    try:
-        ident = await current_identity(request)
-        key = ident.principal
-    except HTTPException:
-        raise
-    except Exception:
-        key = request.client.host if request.client else "anonymous"
-    limiter.check_or_429(key)
-
-
-def teams_rate_limit(payload: dict) -> None:
-    """Für den Teams-Endpoint: Schlüssel = Absender-ID der Activity."""
-    limiter = get_teams_limiter()
-    if limiter.per_minute <= 0:
-        return
-    key = payload.get("from", {}).get("id") or "unknown"
-    limiter.check_or_429(key)
