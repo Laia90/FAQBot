@@ -4,9 +4,9 @@
 stateDiagram-v2
     [*] --> pending_review : Generiert (Trigger je Case-Typ)
 
-    pending_review --> approved : Reviewer: Case korrekt
-    pending_review --> rejected : Reviewer: Case falsch
-    pending_review --> edited : Reviewer: Case korrigiert (Label/Antwort-ID/Text)
+    pending_review --> approved : Reviewer bewertet Case als korrekt
+    pending_review --> rejected : Reviewer bewertet Case als falsch
+    pending_review --> edited : Reviewer korrigiert Case (Label/Antwort-ID/Text)
     edited --> pending_review : Neu in Review
 
     approved --> stale_label : KB-Änderung erkannt
